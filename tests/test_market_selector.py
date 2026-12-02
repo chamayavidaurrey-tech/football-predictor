@@ -51,6 +51,18 @@ class MarketSelectorTests(unittest.TestCase):
         self.assertEqual(pick["market"], "BTTS - Sí")
         self.assertAlmostEqual(pick["fair_odds"], round(1 / stats["btts_probability"], 2))
 
+    def test_bookmaker_consensus_changes_ranking_not_model_probability(self):
+        stats = estimate_markets(self.home, self.away)
+        pick = make_market_pick(
+            self.fixture, stats, "BTTS_YES",
+            {"odds_consensus_probability": 0.80, "best_odds": 1.9,
+             "best_bookmaker": "ExampleBook", "bookmaker_count": 4,
+             "odds_source": "The Odds API"},
+        )
+        self.assertAlmostEqual(pick["probability"], stats["btts_probability"] * 100, places=1)
+        self.assertGreater(pick["selection_score"], pick["probability"])
+        self.assertEqual(pick["best_bookmaker"], "ExampleBook")
+
     def test_overall_stats_fallback_is_explicit_and_lower_reliability(self):
         incomplete = self.home.model_copy(update={
             "home_goals_scored_avg": None,
