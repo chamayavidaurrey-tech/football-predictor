@@ -1,6 +1,7 @@
 import asyncio
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import httpx
 from app.config import settings
 from app.models.schemas import (
@@ -116,17 +117,24 @@ class FootballAPIClient:
         cache_key = f"{target_date.isoformat()}:{','.join(sorted(competition_codes))}"
         if cache_key in self._date_fixtures_cache:
             return self._date_fixtures_cache[cache_key]
+        # Peru is UTC-5: query through the next UTC calendar date, then
+        # filter by the exact America/Lima date to avoid losing late-night games.
         day = target_date.isoformat()
+        end_day = (target_date + timedelta(days=1)).isoformat()
         data = await self._get(
             "matches",
-            {"dateFrom": day, "dateTo": day, "competitions": ",".join(competition_codes)},
+            {"dateFrom": day, "dateTo": end_day, "competitions": ",".join(competition_codes)},
         )
         wanted = set(competition_codes)
+        lima = ZoneInfo("America/Lima")
         fixtures = []
         for item in data.get("matches", []):
             code = item.get("competition", {}).get("code")
-            if code in wanted and item.get("status") in ("SCHEDULED", "TIMED"):
-                fixtures.append(self._parse_fixture(item, code))
+            if code not in wanted or item.get("status") not in ("SCHEDULED", "TIMED"):
+                continue
+            fixture = self._parse_fixture(item, code)
+            if fixture.date.astimezone(lima).date() == target_date:
+                fixtures.append(fixture)
         self._date_fixtures_cache[cache_key] = fixtures
         return fixtures
 
