@@ -94,6 +94,19 @@ class FootballAPIClient:
         ][:next_n]
         return [self._parse_fixture(m, competition_code) for m in upcoming]
 
+    async def get_fixtures_for_date(self, competition_code: str, target_date: date) -> list[Fixture]:
+        """Fetch fixtures for one calendar date, rather than truncating the season schedule."""
+        day = target_date.isoformat()
+        data = await self._get(
+            f"competitions/{competition_code}/matches",
+            {"dateFrom": day, "dateTo": day, "season": settings.current_season},
+        )
+        return [
+            self._parse_fixture(item, competition_code)
+            for item in data.get("matches", [])
+            if item.get("status") in ("SCHEDULED", "TIMED")
+        ]
+
     async def get_fixture_by_id(self, fixture_id: int) -> Fixture | None:
         data = await self._get(f"matches/{fixture_id}")
         if not data:
@@ -207,6 +220,7 @@ class FootballAPIClient:
             if score.get("home") is None or score.get("away") is None:
                 continue
             matches.append(
+                H2HMatch(
                     date=item["utcDate"][:10],
                     home_team=item["homeTeam"].get("name", ""),
                     away_team=item["awayTeam"].get("name", ""),
