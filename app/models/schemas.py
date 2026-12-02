@@ -39,8 +39,8 @@ class TeamStats(BaseModel):
     team_id: int
     team_name: str
     form: str
-    goals_scored_avg: float
-    goals_conceded_avg: float
+    goals_scored_avg: float | None = None
+    goals_conceded_avg: float | None = None
     home_goals_scored_avg: float | None = None
     home_goals_conceded_avg: float | None = None
     away_goals_scored_avg: float | None = None
@@ -49,6 +49,9 @@ class TeamStats(BaseModel):
     draws: int
     losses: int
     recent_matches: list[RecentMatch] = []
+    played_games: int | None = None
+    home_played_games: int | None = None
+    away_played_games: int | None = None
 
 
 class H2HMatch(BaseModel):
