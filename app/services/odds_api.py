@@ -4,6 +4,7 @@ No odds are fabricated: when the key, event, or market is unavailable, the
 selector keeps its statistical estimate and marks bookmaker data unavailable.
 """
 import re
+import time
 import unicodedata
 from datetime import datetime, timezone
 import httpx
@@ -45,11 +46,12 @@ class OddsAPIClient:
         self.api_key = settings.odds_api_key
         self.base_url = settings.ODDS_API_BASE_URL
         self._cache: dict[str, list[dict]] = {}
+        self._cache_time: dict[str, float] = {}
 
     async def events_for_league(self, league_code: str) -> list[dict]:
         if not self.api_key or league_code not in SPORT_KEYS:
             return []
-        if league_code in self._cache:
+        if league_code in self._cache and time.monotonic() - self._cache_time.get(league_code, 0) < 300:
             return self._cache[league_code]
         params = {
             "apiKey": self.api_key,
@@ -70,8 +72,10 @@ class OddsAPIClient:
             # Cache an empty result for this process so a bad key/rate limit
             # does not trigger the same failing request for every fixture.
             self._cache[league_code] = []
+            self._cache_time[league_code] = time.monotonic()
             return []
         self._cache[league_code] = data if isinstance(data, list) else []
+        self._cache_time[league_code] = time.monotonic()
         return self._cache[league_code]
 
     async def btts_event_odds(self, league_code: str, event_id: str) -> dict:
