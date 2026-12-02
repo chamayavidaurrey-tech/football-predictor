@@ -74,7 +74,7 @@ cp .env.example .env
 ```env
 FOOTBALL_DATA_KEY=your_football_data_key_here
 GROQ_API_KEY=your_groq_key_here
-CURRENT_SEASON=2025
+CURRENT_SEASON=2026
 ```
 
 - **football-data.org** — free API key at [football-data.org](https://www.football-data.org/client/register)
@@ -95,6 +95,7 @@ Open [http://localhost:8000](http://localhost:8000) in your browser.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/predictions` | AI predictions for multiple leagues |
+| `GET` | `/daily-selections` | Top 3 BTTS Yes and top 3 Over 2.5 for a Peru-local date |
 | `GET` | `/predictions/{fixture_id}` | Prediction for a specific match |
 | `GET` | `/combo` | Generate a combo ticket |
 | `GET` | `/history` | List of past generated combos |
@@ -103,7 +104,7 @@ Open [http://localhost:8000](http://localhost:8000) in your browser.
 | `GET` | `/debug/fixtures/{code}` | Raw fixture data (debug) |
 | `GET` | `/debug/predict-one/{code}` | Step-by-step prediction debug |
 
-### Example requests
+### Daily market selections\n\n```bash\nGET /daily-selections?leagues=PL,PD,BL1,SA,FL1\nGET /daily-selections?date=2026-12-02&leagues=PL,PD,BL1,SA,FL1\n```\n\nThe endpoint ranks BTTS Yes and Over 2.5 independently using a Poisson model based on season home/away goal rates. It returns up to three candidates per market; it never fabricates matches or missing statistics. Probabilities and fair odds are model estimates, not guarantees or live bookmaker prices.\n\n### Example requests
 
 ```bash
 # Predictions for Premier League and La Liga, next 3 matches each
