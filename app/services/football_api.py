@@ -128,9 +128,15 @@ class FootballAPIClient:
         home_s = standings["HOME"].get(team_id, {})
         away_s = standings["AWAY"].get(team_id, {})
 
-        played = total.get("playedGames", 1) or 1
-        played_home = home_s.get("playedGames", 1) or 1
-        played_away = away_s.get("playedGames", 1) or 1
+        played = total.get("playedGames") or 0
+        played_home = home_s.get("playedGames") or 0
+        played_away = away_s.get("playedGames") or 0
+
+        def average(row: dict, field: str, games: int):
+            # Missing sample is unknown, never silently converted to 0 goals/game.
+            if games <= 0 or row.get(field) is None:
+                return None
+            return round(row[field] / games, 2)
 
         # form ex: "W,W,D,L,W" → "WWDLW"
         raw_form = total.get("form") or ""
@@ -142,16 +148,19 @@ class FootballAPIClient:
             team_id=team_id,
             team_name=total.get("team", {}).get("name", ""),
             form=form,
-            goals_scored_avg=round(total.get("goalsFor", 0) / played, 2),
-            goals_conceded_avg=round(total.get("goalsAgainst", 0) / played, 2),
-            home_goals_scored_avg=round(home_s.get("goalsFor", 0) / played_home, 2),
-            home_goals_conceded_avg=round(home_s.get("goalsAgainst", 0) / played_home, 2),
-            away_goals_scored_avg=round(away_s.get("goalsFor", 0) / played_away, 2),
-            away_goals_conceded_avg=round(away_s.get("goalsAgainst", 0) / played_away, 2),
+            goals_scored_avg=average(total, "goalsFor", played),
+            goals_conceded_avg=average(total, "goalsAgainst", played),
+            home_goals_scored_avg=average(home_s, "goalsFor", played_home),
+            home_goals_conceded_avg=average(home_s, "goalsAgainst", played_home),
+            away_goals_scored_avg=average(away_s, "goalsFor", played_away),
+            away_goals_conceded_avg=average(away_s, "goalsAgainst", played_away),
             wins=total.get("won", 0),
             draws=total.get("draw", 0),
             losses=total.get("lost", 0),
             recent_matches=recent,
+            played_games=played or None,
+            home_played_games=played_home or None,
+            away_played_games=played_away or None,
         )
 
     async def _get_recent_matches(self, team_id: int) -> list[RecentMatch]:
