@@ -26,6 +26,7 @@ class FootballAPIClient:
         self._headers = {"X-Auth-Token": settings.football_data_key}
         self._base_url = settings.FOOTBALL_DATA_BASE_URL
         self._standings_cache: dict[str, dict] = {}
+        self._date_fixtures_cache: dict[str, list[Fixture]] = {}
         self._recent_matches_cache: dict[int, list[RecentMatch]] = {}
         # Serialize requests with a minimum interval to stay under 10 req/min free plan
         self._request_lock = asyncio.Lock()
@@ -106,6 +107,27 @@ class FootballAPIClient:
             for item in data.get("matches", [])
             if item.get("status") in ("SCHEDULED", "TIMED")
         ]
+
+    async def get_fixtures_for_leagues_date(
+        self, competition_codes: list[str], target_date: date
+    ) -> list[Fixture]:
+        """Fetch all competitions for one date in one API request, then filter locally."""
+        cache_key = f"{target_date.isoformat()}:{','.join(sorted(competition_codes))}"
+        if cache_key in self._date_fixtures_cache:
+            return self._date_fixtures_cache[cache_key]
+        day = target_date.isoformat()
+        data = await self._get(
+            "matches",
+            {"dateFrom": day, "dateTo": day, "competitions": ",".join(competition_codes)},
+        )
+        wanted = set(competition_codes)
+        fixtures = []
+        for item in data.get("matches", []):
+            code = item.get("competition", {}).get("code")
+            if code in wanted and item.get("status") in ("SCHEDULED", "TIMED"):
+                fixtures.append(self._parse_fixture(item, code))
+        self._date_fixtures_cache[cache_key] = fixtures
+        return fixtures
 
     async def get_fixture_by_id(self, fixture_id: int) -> Fixture | None:
         data = await self._get(f"matches/{fixture_id}")
