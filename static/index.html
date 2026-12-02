@@ -439,6 +439,7 @@
           </div>
         </div>
         <div class="reasoning">Local: ${p.expected_home_goals} · Visitante: ${p.expected_away_goals} · Fiabilidad de datos: ${Math.round(p.data_reliability*100)}%</div>
+        <div class="reasoning">${p.estimation_basis === "home_away_splits" ? "Base: estadísticas específicas de local/visitante" : "Base: promedios generales · menor fiabilidad"}</div>
         <div class="reasoning">${p.best_odds ? `Mejor cuota real: @${Number(p.best_odds).toFixed(2)} · ${p.best_bookmaker} · ${p.bookmaker_count} casas` : "Cuotas reales: no disponibles para este encuentro"}</div>
         <div class="reasoning">${p.odds_consensus_probability != null ? `Consenso de mercado: ${Number(p.odds_consensus_probability).toFixed(1)}% · Modelo propio: ${Number(p.model_probability).toFixed(1)}%` : `Modelo propio: ${Number(p.model_probability).toFixed(1)}% · Sin consenso de cuotas`}</div>
         <div class="summary-box">${p.selection_note}</div>
