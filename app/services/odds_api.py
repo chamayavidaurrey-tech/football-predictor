@@ -58,13 +58,19 @@ class OddsAPIClient:
             "oddsFormat": "decimal",
             "dateFormat": "iso",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.get(
-                f"{self.base_url}/sports/{SPORT_KEYS[league_code]}/odds",
-                params=params,
-            )
-            response.raise_for_status()
-            data = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.get(
+                    f"{self.base_url}/sports/{SPORT_KEYS[league_code]}/odds",
+                    params=params,
+                )
+                response.raise_for_status()
+                data = response.json()
+        except (httpx.HTTPError, ValueError):
+            # Cache an empty result for this process so a bad key/rate limit
+            # does not trigger the same failing request for every fixture.
+            self._cache[league_code] = []
+            return []
         self._cache[league_code] = data if isinstance(data, list) else []
         return self._cache[league_code]
 
