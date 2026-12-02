@@ -114,22 +114,12 @@ async def get_daily_market_selections(
     if not league_codes or unsupported:
         raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
 
-    fixture_results = await asyncio.gather(
-        *(football_client.get_fixtures_for_date(code, target_date) for code in league_codes),
-        return_exceptions=True,
-    )
-    fixtures = []
-    for result in fixture_results:
-        if isinstance(result, Exception):
-            logger.warning("Fixture discovery failed: %s", result)
-            continue
-        fixtures.extend(result)
+    try:
+        fixtures = await football_client.get_fixtures_for_leagues_date(league_codes, target_date)
+    except Exception as exc:
+        logger.exception("Daily fixture discovery failed")
+        raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos del día.") from exc
 
-    lima = ZoneInfo("America/Lima")
-    fixtures = [
-        fixture for fixture in {item.id: item for item in fixtures}.values()
-        if fixture.date.astimezone(lima).date() == target_date
-    ]
 
     btts_candidates = []
     over_candidates = []
