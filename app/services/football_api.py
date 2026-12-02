@@ -174,8 +174,11 @@ class FootballAPIClient:
         matches = []
         for item in data.get("matches", []):
             score = item.get("score", {}).get("fullTime", {})
-            home_goals = score.get("home") or 0
-            away_goals = score.get("away") or 0
+            home_goals = score.get("home")
+            away_goals = score.get("away")
+            # Ignore incomplete scores instead of recording a false 0-0.
+            if home_goals is None or away_goals is None:
+                continue
             is_home_team = item["homeTeam"]["id"] == team_id
 
             if is_home_team:
@@ -201,13 +204,14 @@ class FootballAPIClient:
         matches = []
         for item in data.get("matches", []):
             score = item.get("score", {}).get("fullTime", {})
+            if score.get("home") is None or score.get("away") is None:
+                continue
             matches.append(
-                H2HMatch(
                     date=item["utcDate"][:10],
                     home_team=item["homeTeam"].get("name", ""),
                     away_team=item["awayTeam"].get("name", ""),
-                    home_goals=score.get("home") or 0,
-                    away_goals=score.get("away") or 0,
+                    home_goals=score["home"],
+                    away_goals=score["away"],
                 )
             )
         return matches
