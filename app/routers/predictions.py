@@ -9,7 +9,7 @@ from app.config import settings
 from datetime import datetime, timezone, date as date_cls
 from zoneinfo import ZoneInfo
 from math import prod
-from app.models.schemas import Prediction, LeagueResponse, MatchAnalysisInput, ComboPick, ComboRecommendation, ComboHistoryEntry
+from app.models.schemas import Prediction, LeagueResponse, MatchAnalysisInput, ComboPick, ComboRecommendation, ComboHistoryEntry, DailyMarketSelections
 from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
 from app.services.market_selector import estimate_markets, make_market_pick
@@ -114,7 +114,7 @@ async def get_daily_market_selections(
         raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
 
     fixture_results = await asyncio.gather(
-        *(football_client.get_fixtures(code, next_n=30) for code in league_codes),
+        *(football_client.get_fixtures_for_date(code, target_date) for code in league_codes),
         return_exceptions=True,
     )
     fixtures = []
