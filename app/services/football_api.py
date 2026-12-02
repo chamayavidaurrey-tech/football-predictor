@@ -26,6 +26,7 @@ class FootballAPIClient:
         self._headers = {"X-Auth-Token": settings.football_data_key}
         self._base_url = settings.FOOTBALL_DATA_BASE_URL
         self._standings_cache: dict[str, dict] = {}
+        self._standings_locks: dict[str, asyncio.Lock] = {}
         self._date_fixtures_cache: dict[str, list[Fixture]] = {}
         self._recent_matches_cache: dict[int, list[RecentMatch]] = {}
         # Serialize requests with a minimum interval to stay under 10 req/min free plan
@@ -137,23 +138,24 @@ class FootballAPIClient:
         return self._parse_fixture(data, comp_code)
 
     async def _get_standings(self, competition_code: str) -> dict:
-        """Retourne les standings TOTAL, HOME, AWAY sous forme de dict {team_id: row}."""
+        """Return TOTAL, HOME and AWAY standings, avoiding duplicate concurrent fetches."""
         if competition_code in self._standings_cache:
             return self._standings_cache[competition_code]
-
-        data = await self._get(f"competitions/{competition_code}/standings")
-        result: dict[str, dict[int, dict]] = {"TOTAL": {}, "HOME": {}, "AWAY": {}}
-
-        for standing in data.get("standings", []):
-            stype = standing.get("type", "TOTAL")
-            if stype not in result:
-                continue
-            for row in standing.get("table", []):
-                team_id = row["team"]["id"]
-                result[stype][team_id] = row
-
-        self._standings_cache[competition_code] = result
-        return result
+        lock = self._standings_locks.setdefault(competition_code, asyncio.Lock())
+        async with lock:
+            if competition_code in self._standings_cache:
+                return self._standings_cache[competition_code]
+            data = await self._get(f"competitions/{competition_code}/standings")
+            result: dict[str, dict[int, dict]] = {"TOTAL": {}, "HOME": {}, "AWAY": {}}
+            for standing in data.get("standings", []):
+                stype = standing.get("type", "TOTAL")
+                if stype not in result:
+                    continue
+                for row in standing.get("table", []):
+                    team_id = row["team"]["id"]
+                    result[stype][team_id] = row
+            self._standings_cache[competition_code] = result
+            return result
 
     async def get_team_statistics(
         self, team_id: int, competition_code: str, is_home: bool, include_recent: bool = True
