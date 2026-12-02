@@ -6,7 +6,7 @@ class Settings(BaseSettings):
 
     football_data_key: str = ""
     groq_api_key: str = ""
-    current_season: int = 2025
+    current_season: int = 2026
 
     # Les 5 grands championnats (codes football-data.org)
     SUPPORTED_LEAGUES: dict[str, str] = {
