@@ -141,7 +141,7 @@ async def get_daily_market_selections(
             logger.info("Fixture %s excluded from market ranking: %s", fixture.id, exc)
 
     # Rank separately: the same match can legitimately qualify for both markets.
-    btts_candidates.sort(key=lambda item: (item["probability"], item["data_reliability"], item["expected_total_goals"]), reverse=True)
+    btts_candidates.sort(key=lambda item: (item["selection_score"], item["data_reliability"], item["probability"]), reverse=True)
     over_candidates.sort(key=lambda item: (item["probability"], item["data_reliability"], item["expected_total_goals"]), reverse=True)
 
     selected_btts = btts_candidates[:3]
