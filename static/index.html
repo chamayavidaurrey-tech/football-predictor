@@ -460,7 +460,6 @@
       document.getElementById("dailySelectionMeta").textContent = `${data.btts_yes.length} BTTS · ${data.over_25.length} Over 2.5 · ${data.selection_date}`;
       document.getElementById("dailySelectionNote").textContent = data.note;
       document.getElementById("dailySelectionSection").style.display = "block";
-      if (!data.btts_yes.length && !data.over_25.length) showError("No se encontraron partidos con estadísticas válidas para esta fecha.");
     } catch (err) {
       showError(err.message);
     } finally {
