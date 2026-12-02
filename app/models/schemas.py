@@ -127,3 +127,28 @@ class ComboHistoryEntry(BaseModel):
     leagues: str       # ex: "PL,PD,BL1,SA,FL1"
     min_odds: float
     combo: ComboRecommendation
+
+
+class MarketPick(BaseModel):
+    fixture_id: int
+    match: str
+    league: str
+    date: datetime
+    market: str
+    probability: float
+    fair_odds: float
+    confidence: Literal["high", "medium", "low"]
+    expected_home_goals: float
+    expected_away_goals: float
+    expected_total_goals: float
+    data_reliability: float
+    selection_note: str
+
+
+class DailyMarketSelections(BaseModel):
+    generated_at: datetime
+    selection_date: str
+    btts_yes: list[MarketPick]
+    over_25: list[MarketPick]
+    candidate_count: int
+    note: str
