@@ -339,6 +339,81 @@ async def get_combo_history():
     return combo_history.get_history()
 
 
+@router.get("/history/audit")
+async def audit_combo_history():
+    """Contrasta picks históricos con resultados finales de football-data.org."""
+    entries = combo_history.get_history()
+    audit_rows = []
+    cache: dict[int, dict] = {}
+
+    async def fetch_result(fixture_id: int) -> dict:
+        if fixture_id not in cache:
+            cache[fixture_id] = await football_client._get(f"matches/{fixture_id}")
+        return cache[fixture_id]
+
+    for entry in entries:
+        for pick in entry.combo.picks:
+            try:
+                match_data = await fetch_result(pick.fixture_id)
+                status = match_data.get("status", "UNKNOWN")
+                score = match_data.get("score", {}).get("fullTime", {})
+                home_goals, away_goals = score.get("home"), score.get("away")
+                if status not in ("FINISHED", "AWARDED") or home_goals is None or away_goals is None:
+                    audit_rows.append({
+                        "history_id": entry.id, "fixture_id": pick.fixture_id,
+                        "match": pick.match, "pick": pick.pick, "status": "pending",
+                        "actual_score": None, "correct": None,
+                    })
+                    continue
+
+                label = pick.pick.lower()
+                if "btts" in label or "ambos" in label:
+                    correct = home_goals > 0 and away_goals > 0
+                    if "no" in label or "no" == label.split()[-1]:
+                        correct = not correct
+                elif "over 2.5" in label or "más de 2.5" in label:
+                    correct = home_goals + away_goals >= 3
+                elif "under 2.5" in label or "menos de 2.5" in label:
+                    correct = home_goals + away_goals <= 2
+                elif label.strip() in ("1", "local", "home"):
+                    correct = home_goals > away_goals
+                elif label.strip() in ("2", "visitante", "away"):
+                    correct = away_goals > home_goals
+                elif label.strip() in ("x", "empate", "draw"):
+                    correct = home_goals == away_goals
+                else:
+                    correct = None
+
+                audit_rows.append({
+                    "history_id": entry.id, "fixture_id": pick.fixture_id,
+                    "match": pick.match, "pick": pick.pick, "status": "finished",
+                    "actual_score": f"{home_goals}-{away_goals}",
+                    "correct": correct,
+                })
+            except Exception as exc:
+                logger.warning("Could not audit fixture %s: %s", pick.fixture_id, exc)
+                audit_rows.append({
+                    "history_id": entry.id, "fixture_id": pick.fixture_id,
+                    "match": pick.match, "pick": pick.pick, "status": "unavailable",
+                    "actual_score": None, "correct": None,
+                })
+
+    evaluated = [row for row in audit_rows if row["correct"] is not None]
+    correct_count = sum(1 for row in evaluated if row["correct"])
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "total_picks": len(audit_rows),
+        "finished_evaluated": len(evaluated),
+        "correct": correct_count,
+        "incorrect": len(evaluated) - correct_count,
+        "accuracy_percent": round(100 * correct_count / len(evaluated), 2) if evaluated else None,
+        "pending": sum(1 for row in audit_rows if row["status"] == "pending"),
+        "unavailable": sum(1 for row in audit_rows if row["status"] == "unavailable"),
+        "note": "Solo se evalúan mercados reconocidos y partidos con marcador final disponible. Los picks no reconocidos quedan fuera del porcentaje.",
+        "results": audit_rows,
+    }
+
+
 @router.delete("/history/{entry_id}", status_code=204)
 async def delete_combo_history_entry(entry_id: int):
     """Supprime une entrée de l'historique des combinés."""
