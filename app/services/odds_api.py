@@ -23,7 +23,14 @@ SPORT_KEYS = {
 def _norm(value: str) -> str:
     value = unicodedata.normalize("NFKD", value or "")
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]", "", value.lower())
+    normalized = re.sub(r"[^a-z0-9]", "", value.lower())
+    # Common provider spelling and club-prefix variants.
+    normalized = normalized.replace("munchen", "munich")
+    for prefix in ("fc", "afc", "cf", "sc"):
+        if normalized.startswith(prefix) and len(normalized) > len(prefix) + 3:
+            normalized = normalized[len(prefix):]
+            break
+    return normalized
 
 
 def _event_matches(event: dict, fixture) -> bool:
