@@ -139,6 +139,7 @@ class MarketPick(BaseModel):
     date: datetime
     market: str
     probability: float
+    selection_score: float
     fair_odds: float
     confidence: Literal["high", "medium", "low"]
     expected_home_goals: float
