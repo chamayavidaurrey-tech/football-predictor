@@ -81,8 +81,9 @@ def make_market_pick(fixture, stats: dict, market: str, market_odds: dict | None
     model_probability = stats["btts_probability"] if market == "BTTS_YES" else stats["over25_probability"]
     market_odds = market_odds or {}
     odds_probability = market_odds.get("odds_consensus_probability")
-    # Blend model and de-vigged bookmaker consensus only when an exact fixture/market match exists.
-    probability = 0.75 * model_probability + 0.25 * odds_probability if odds_probability is not None else model_probability
+    # Keep model probability distinct; use bookmaker consensus only as a ranking signal.
+    selection_score = 0.75 * model_probability + 0.25 * odds_probability if odds_probability is not None else model_probability
+    probability = model_probability
     return {
         "fixture_id": fixture.id,
         "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
@@ -90,6 +91,7 @@ def make_market_pick(fixture, stats: dict, market: str, market_odds: dict | None
         "date": fixture.date.isoformat(),
         "market": "BTTS - Sí" if market == "BTTS_YES" else "Over 2.5",
         "probability": round(probability * 100, 1),
+        "selection_score": round(selection_score * 100, 1),
         "model_probability": round(model_probability * 100, 1),
         "odds_consensus_probability": round(odds_probability * 100, 1) if odds_probability is not None else None,
         "best_odds": market_odds.get("best_odds"),
