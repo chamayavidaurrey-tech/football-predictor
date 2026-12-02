@@ -51,6 +51,16 @@ class MarketSelectorTests(unittest.TestCase):
         self.assertEqual(pick["market"], "BTTS - Sí")
         self.assertAlmostEqual(pick["fair_odds"], round(1 / stats["btts_probability"], 2))
 
+    def test_overall_stats_fallback_is_explicit_and_lower_reliability(self):
+        incomplete = self.home.model_copy(update={
+            "home_goals_scored_avg": None,
+            "home_goals_conceded_avg": None,
+        })
+        result = estimate_markets(incomplete, self.away)
+        full = estimate_markets(self.home, self.away)
+        self.assertEqual(result["estimation_basis"], "overall_stats_fallback")
+        self.assertLess(result["data_reliability"], full["data_reliability"])
+
     def test_missing_home_away_stats_are_not_treated_as_zero(self):
         incomplete = self.home.model_copy(update={"home_goals_scored_avg": None})
         with self.assertRaises(ValueError):
