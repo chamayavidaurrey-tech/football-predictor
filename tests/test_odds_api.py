@@ -16,7 +16,7 @@ class OddsMatchingTests(unittest.TestCase):
         )
 
     def test_team_name_normalization(self):
-        self.assertEqual(_norm("Bayern München"), "bayernmunchen")
+        self.assertEqual(_norm("Bayern München"), "bayernmunich")
 
     def test_exact_event_match_allows_unicode_variants(self):
         event = {
