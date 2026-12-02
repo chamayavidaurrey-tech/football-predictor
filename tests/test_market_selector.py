@@ -62,7 +62,7 @@ class MarketSelectorTests(unittest.TestCase):
         self.assertLess(result["data_reliability"], full["data_reliability"])
 
     def test_missing_home_away_stats_are_not_treated_as_zero(self):
-        incomplete = self.home.model_copy(update={"home_goals_scored_avg": None})
+        incomplete = self.home.model_copy(update={"home_goals_scored_avg": None, "home_goals_conceded_avg": None, "goals_scored_avg": None, "goals_conceded_avg": None})
         with self.assertRaises(ValueError):
             estimate_markets(incomplete, self.away)
 
