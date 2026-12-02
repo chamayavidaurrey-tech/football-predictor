@@ -146,6 +146,12 @@ class MarketPick(BaseModel):
     expected_total_goals: float
     data_reliability: float
     selection_note: str
+    model_probability: float | None = None
+    odds_consensus_probability: float | None = None
+    best_odds: float | None = None
+    best_bookmaker: str | None = None
+    bookmaker_count: int = 0
+    odds_source: str | None = None
 
 
 class DailyMarketSelections(BaseModel):
