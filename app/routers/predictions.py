@@ -95,6 +95,79 @@ async def get_leagues():
     ]
 
 
+@router.get("/daily-selections", response_model=DailyMarketSelections)
+async def get_daily_market_selections(
+    selection_date: str | None = Query(default=None, alias="date", description="Fecha local de Perú YYYY-MM-DD"),
+    leagues: str = Query(default="PL,PD,BL1,SA,FL1", description="Códigos de ligas"),
+):
+    """Always ranks the best available three candidates per market for the selected Peru date."""
+    try:
+        target_date = date_cls.fromisoformat(selection_date) if selection_date else datetime.now(ZoneInfo("America/Lima")).date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida. Usa YYYY-MM-DD.")
+
+    league_codes = list(dict.fromkeys(c.strip().upper() for c in leagues.split(",") if c.strip()))
+    unsupported = [code for code in league_codes if code not in settings.SUPPORTED_LEAGUES]
+    if not league_codes or unsupported:
+        raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
+
+    fixture_results = await asyncio.gather(
+        *(football_client.get_fixtures(code, next_n=30) for code in league_codes),
+        return_exceptions=True,
+    )
+    fixtures = []
+    for result in fixture_results:
+        if isinstance(result, Exception):
+            logger.warning("Fixture discovery failed: %s", result)
+            continue
+        fixtures.extend(result)
+
+    lima = ZoneInfo("America/Lima")
+    fixtures = [
+        fixture for fixture in {item.id: item for item in fixtures}.values()
+        if fixture.date.astimezone(lima).date() == target_date
+    ]
+
+    btts_candidates = []
+    over_candidates = []
+    for fixture in fixtures:
+        try:
+            home_stats, away_stats = await asyncio.gather(
+                football_client.get_team_statistics(fixture.home_team.id, fixture.league.id, is_home=True, include_recent=False),
+                football_client.get_team_statistics(fixture.away_team.id, fixture.league.id, is_home=False, include_recent=False),
+            )
+            market_stats = estimate_markets(home_stats, away_stats)
+            btts_candidates.append(make_market_pick(fixture, market_stats, "BTTS_YES"))
+            over_candidates.append(make_market_pick(fixture, market_stats, "OVER_25"))
+        except Exception as exc:
+            logger.info("Fixture %s excluded from market ranking: %s", fixture.id, exc)
+
+    # Rank separately: the same match can legitimately qualify for both markets.
+    btts_candidates.sort(key=lambda item: (item["probability"], item["data_reliability"], item["expected_total_goals"]), reverse=True)
+    over_candidates.sort(key=lambda item: (item["probability"], item["data_reliability"], item["expected_total_goals"]), reverse=True)
+
+    selected_btts = btts_candidates[:3]
+    selected_over = over_candidates[:3]
+    shortfall = []
+    if len(selected_btts) < 3:
+        shortfall.append(f"BTTS: {len(selected_btts)}/3 candidatos con estadísticas válidas")
+    if len(selected_over) < 3:
+        shortfall.append(f"Over 2.5: {len(selected_over)}/3 candidatos con estadísticas válidas")
+    note = (
+        "Se muestran los tres mejores candidatos disponibles por mercado. " +
+        ("No se inventan partidos ni estadísticas; " + "; ".join(shortfall) + "." if shortfall else
+         "Las probabilidades son estimaciones estadísticas, no garantías ni cuotas de casas.")
+    )
+    return DailyMarketSelections(
+        generated_at=datetime.now(timezone.utc),
+        selection_date=target_date.isoformat(),
+        btts_yes=selected_btts,
+        over_25=selected_over,
+        candidate_count=len(fixtures),
+        note=note,
+    )
+
+
 @router.get("/predictions", response_model=list[Prediction])
 async def get_predictions(
     leagues: str = Query(
