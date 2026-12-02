@@ -13,6 +13,7 @@ from app.models.schemas import Prediction, LeagueResponse, MatchAnalysisInput, C
 from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
 from app.services.market_selector import estimate_markets, make_market_pick
+from app.services.odds_api import odds_client
 from app.services import history as combo_history
 
 router = APIRouter()
@@ -139,8 +140,13 @@ async def get_daily_market_selections(
                 football_client.get_team_statistics(fixture.away_team.id, fixture.league.id, is_home=False, include_recent=False),
             )
             market_stats = estimate_markets(home_stats, away_stats)
-            btts_candidates.append(make_market_pick(fixture, market_stats, "BTTS_YES"))
-            over_candidates.append(make_market_pick(fixture, market_stats, "OVER_25"))
+            odds_data = await odds_client.enrich_fixture(fixture)
+            btts_candidates.append(make_market_pick(
+                fixture, market_stats, "BTTS_YES", odds_data.get("BTTS_YES")
+            ))
+            over_candidates.append(make_market_pick(
+                fixture, market_stats, "OVER_25", odds_data.get("OVER_25")
+            ))
         except Exception as exc:
             logger.info("Fixture %s excluded from market ranking: %s", fixture.id, exc)
 
