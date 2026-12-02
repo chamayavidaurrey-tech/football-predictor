@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: ai-pronosticos-futbol
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: FOOTBALL_DATA_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ODDS_API_KEY
+        sync: false
+      - key: CURRENT_SEASON
+        value: "2026"
