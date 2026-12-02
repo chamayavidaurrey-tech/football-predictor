@@ -145,6 +145,7 @@ class MarketPick(BaseModel):
     expected_away_goals: float
     expected_total_goals: float
     data_reliability: float
+    estimation_basis: str
     selection_note: str
     model_probability: float | None = None
     odds_consensus_probability: float | None = None
