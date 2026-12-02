@@ -211,6 +211,7 @@
 
     <div class="btn-row">
       <button class="btn btn-primary" id="btnPredict" onclick="loadPredictions()">🔮 Voir les prédictions</button>
+      <button class="btn" id="btnDaily" style="background:#238636;color:#fff;" onclick="loadDailySelections()">🎯 3 BTTS + 3 Over 2.5</button>
       <button class="btn btn-combo" id="btnCombo" onclick="loadCombo()">🎯 Générer le combiné</button>
       <button class="btn" style="background:#21262d;color:#8b949e;border:1px solid #30363d;" onclick="toggleHistory()">📋 Historique</button>
     </div>
@@ -218,6 +219,13 @@
 
   <div class="loader" id="loader"><div class="spinner"></div><p id="loaderMsg">Chargement...</p></div>
   <div class="error-box" id="errorBox"></div>
+
+  <div id="dailySelectionSection" style="display:none;margin-bottom:28px;">
+    <div class="results-header"><h2>🎯 Selecciones diarias: 3 + 3</h2><span class="results-count" id="dailySelectionMeta"></span></div>
+    <div class="cards-grid" id="dailyBttsGrid"></div>
+    <div class="cards-grid" id="dailyOverGrid" style="margin-top:16px;"></div>
+    <p class="reasoning" id="dailySelectionNote" style="margin-top:12px;"></p>
+  </div>
 
   <!-- COMBO TICKET -->
   <div class="combo-section" id="comboSection">
@@ -308,6 +316,8 @@
     document.getElementById("loaderMsg").textContent = msg;
     document.getElementById("btnPredict").disabled = active;
     document.getElementById("btnCombo").disabled = active;
+    const dailyButton = document.getElementById("btnDaily");
+    if (dailyButton) dailyButton.disabled = active;
   }
 
   function showError(msg) {
@@ -397,6 +407,60 @@
     } catch (err) {
       showError(err.message);
       document.getElementById("emptyState").style.display = "block";
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function buildMarketPickCard(p) {
+    const pct = Number(p.probability).toFixed(1);
+    return `<div class="card">
+      <div class="card-header">
+        <div class="card-league">${p.league} · ${p.market}</div>
+        <div class="card-teams">${p.match}</div>
+        <div class="card-date">📅 ${fmt(p.date)}</div>
+      </div>
+      <div class="card-body">
+        <div class="predictions-row">
+          <div class="pred-badge">
+            <div class="label">Probabilidad estimada</div>
+            <div class="value">${pct}%</div>
+            <span class="conf ${confClass(p.confidence)}">${confLabel(p.confidence)}</span>
+          </div>
+          <div class="pred-badge">
+            <div class="label">Cuota justa del modelo</div>
+            <div class="value">@ ${Number(p.fair_odds).toFixed(2)}</div>
+          </div>
+          <div class="pred-badge">
+            <div class="label">Goles esperados</div>
+            <div class="value">${p.expected_total_goals}</div>
+          </div>
+        </div>
+        <div class="reasoning">Local: ${p.expected_home_goals} · Visitante: ${p.expected_away_goals} · Fiabilidad de datos: ${Math.round(p.data_reliability*100)}%</div>
+        <div class="summary-box">${p.selection_note}</div>
+      </div>
+    </div>`;
+  }
+
+  async function loadDailySelections() {
+    if (selected.size === 0) { alert("Selecciona al menos una liga."); return; }
+    const leagues = [...selected].join(",");
+    clearError();
+    setLoading(true, "Comparando partidos y calculando los mejores candidatos por mercado…");
+    document.getElementById("dailySelectionSection").style.display = "none";
+    document.getElementById("emptyState").style.display = "none";
+    try {
+      const res = await fetch(`/daily-selections?leagues=${encodeURIComponent(leagues)}`);
+      if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Error del servidor"); }
+      const data = await res.json();
+      document.getElementById("dailyBttsGrid").innerHTML = data.btts_yes.map(buildMarketPickCard).join("");
+      document.getElementById("dailyOverGrid").innerHTML = data.over_25.map(buildMarketPickCard).join("");
+      document.getElementById("dailySelectionMeta").textContent = `${data.btts_yes.length} BTTS · ${data.over_25.length} Over 2.5 · ${data.selection_date}`;
+      document.getElementById("dailySelectionNote").textContent = data.note;
+      document.getElementById("dailySelectionSection").style.display = "block";
+      if (!data.btts_yes.length && !data.over_25.length) showError("No se encontraron partidos con estadísticas válidas para esta fecha.");
+    } catch (err) {
+      showError(err.message);
     } finally {
       setLoading(false);
     }
