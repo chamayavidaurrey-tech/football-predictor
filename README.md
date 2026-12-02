@@ -104,7 +104,22 @@ Open [http://localhost:8000](http://localhost:8000) in your browser.
 | `GET` | `/debug/fixtures/{code}` | Raw fixture data (debug) |
 | `GET` | `/debug/predict-one/{code}` | Step-by-step prediction debug |
 
-### Daily market selections\n\n```bash\nGET /daily-selections?leagues=PL,PD,BL1,SA,FL1\nGET /daily-selections?date=2026-12-02&leagues=PL,PD,BL1,SA,FL1\n```\n\nThe endpoint ranks BTTS Yes and Over 2.5 independently using a Poisson model based on season home/away goal rates. It returns up to three candidates per market; it never fabricates matches or missing statistics. Probabilities and fair odds are model estimates, not guarantees or live bookmaker prices.\n\n### Example requests
+### Daily market selections
+
+```bash
+GET /daily-selections?leagues=PL,PD,BL1,SA,FL1
+GET /daily-selections?date=2026-12-02&leagues=PL,PD,BL1,SA,FL1
+```
+
+The endpoint requests fixtures for the exact Peru-local date, then ranks BTTS Yes and Over 2.5 independently using a Poisson model based on home/away season goal rates. It returns up to three valid candidates per market and never fabricates missing statistics. The Odds API is an optional enrichment: set `ODDS_API_KEY` in `.env` to display best bookmaker prices and de-vigged market consensus. When no exact odds match exists, the model-only estimate remains in use. Probabilities are estimates, not guarantees.
+
+Optional environment variables:
+
+- `ODDS_API_KEY`: key from The Odds API; bookmaker data is unavailable without it.
+- `CURRENT_SEASON`: season configured for football-data.org.
+- `FOOTBALL_DATA_KEY`: football-data.org API key.
+
+### Example requests
 
 ```bash
 # Predictions for Premier League and La Liga, next 3 matches each
