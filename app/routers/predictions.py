@@ -6,11 +6,13 @@ from fastapi import APIRouter, HTTPException, Query
 logger = logging.getLogger(__name__)
 
 from app.config import settings
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date as date_cls
+from zoneinfo import ZoneInfo
 from math import prod
 from app.models.schemas import Prediction, LeagueResponse, MatchAnalysisInput, ComboPick, ComboRecommendation, ComboHistoryEntry
 from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
+from app.services.market_selector import estimate_markets, make_market_pick
 from app.services import history as combo_history
 
 router = APIRouter()
