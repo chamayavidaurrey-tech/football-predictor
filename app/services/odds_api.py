@@ -54,7 +54,7 @@ class OddsAPIClient:
         params = {
             "apiKey": self.api_key,
             "regions": "uk,eu",
-            "markets": "h2h,totals,btts",
+            "markets": "h2h,totals",
             "oddsFormat": "decimal",
             "dateFormat": "iso",
         }
@@ -73,6 +73,51 @@ class OddsAPIClient:
             return []
         self._cache[league_code] = data if isinstance(data, list) else []
         return self._cache[league_code]
+
+    async def btts_event_odds(self, league_code: str, event_id: str) -> dict:
+        """Fetch BTTS through the per-event endpoint (an additional market in API v4)."""
+        if not self.api_key or league_code not in SPORT_KEYS:
+            return {}
+        params = {
+            "apiKey": self.api_key,
+            "regions": "uk",
+            "markets": "btts",
+            "oddsFormat": "decimal",
+            "dateFormat": "iso",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.get(
+                    f"{self.base_url}/sports/{SPORT_KEYS[league_code]}/events/{event_id}/odds",
+                    params=params,
+                )
+                response.raise_for_status()
+                event = response.json()
+        except (httpx.HTTPError, ValueError):
+            return {}
+        values = []
+        for bookmaker in event.get("bookmakers", []):
+            market = next((m for m in bookmaker.get("markets", []) if m.get("key") == "btts"), None)
+            if not market:
+                continue
+            outcomes = market.get("outcomes", [])
+            yes = next((o for o in outcomes if str(o.get("name", "")).lower() == "yes"), None)
+            no = next((o for o in outcomes if str(o.get("name", "")).lower() == "no"), None)
+            if yes and no and float(yes.get("price", 0)) > 1 and float(no.get("price", 0)) > 1:
+                implied_yes = 1 / float(yes["price"])
+                implied_no = 1 / float(no["price"])
+                consensus = implied_yes / (implied_yes + implied_no)
+                values.append((float(yes["price"]), bookmaker.get("title", "Bookmaker"), consensus))
+        if not values:
+            return {}
+        best = max(values, key=lambda item: item[0])
+        return {
+            "best_odds": round(best[0], 2),
+            "best_bookmaker": best[1],
+            "odds_consensus_probability": round(sum(v[2] for v in values) / len(values), 4),
+            "bookmaker_count": len(values),
+            "odds_source": "The Odds API",
+        }
 
     async def enrich_fixture(self, fixture) -> dict:
         if not self.api_key:
@@ -111,16 +156,21 @@ class OddsAPIClient:
                         markets["OVER_25"].append((float(over["price"]), bookmaker_name, consensus))
 
         result = {}
-        for key, values in markets.items():
-            if values:
-                best = max(values, key=lambda item: item[0])
-                result[key] = {
-                    "best_odds": round(best[0], 2),
-                    "best_bookmaker": best[1],
-                    "odds_consensus_probability": round(sum(v[2] for v in values) / len(values), 4),
-                    "bookmaker_count": len(values),
-                    "odds_source": "The Odds API",
-                }
+        # Featured totals market is available on the bulk odds endpoint.
+        values = markets["OVER_25"]
+        if values:
+            best = max(values, key=lambda item: item[0])
+            result["OVER_25"] = {
+                "best_odds": round(best[0], 2),
+                "best_bookmaker": best[1],
+                "odds_consensus_probability": round(sum(v[2] for v in values) / len(values), 4),
+                "bookmaker_count": len(values),
+                "odds_source": "The Odds API",
+            }
+        # BTTS is an additional market in v4 and must be fetched per event.
+        btts = await self.btts_event_odds(fixture.league.id, event.get("id", ""))
+        if btts:
+            result["BTTS_YES"] = btts
         return result
 
 
