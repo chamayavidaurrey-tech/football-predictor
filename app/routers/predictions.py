@@ -14,7 +14,7 @@ from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
 from app.services.market_selector import estimate_markets, make_market_pick
 from app.services.odds_api import odds_client
-from app.services import history as combo_history
+from app.services import history as combo_history\nfrom app.services import daily_market_history
 
 router = APIRouter()
 football_client = FootballAPIClient()
@@ -156,7 +156,7 @@ async def get_daily_market_selections(
         ("No se inventan partidos ni estadísticas; " + "; ".join(shortfall) + "." if shortfall else
          "Las probabilidades son estimaciones estadísticas, no garantías ni cuotas de casas.")
     )
-    return DailyMarketSelections(
+    selections = DailyMarketSelections(
         generated_at=datetime.now(timezone.utc),
         selection_date=target_date.isoformat(),
         btts_yes=selected_btts,
@@ -164,6 +164,90 @@ async def get_daily_market_selections(
         candidate_count=len(fixtures),
         note=note,
     )
+    try:
+        daily_market_history.save_snapshot(selections)
+    except Exception:
+        # A persistence failure must be visible in logs, but must not fabricate or
+        # suppress otherwise valid live predictions.
+        logger.exception("Could not persist daily market selection snapshot")
+    return selections
+
+
+@router.get("/daily-selections/history")
+async def get_daily_market_history():
+    """Return immutable snapshots of the daily BTTS/Over 2.5 recommendations."""
+    return daily_market_history.get_snapshots()
+
+
+@router.get("/daily-selections/audit")
+async def audit_daily_market_history():
+    """Evaluate saved daily BTTS/Over 2.5 picks against completed official scores."""
+    snapshots = daily_market_history.get_snapshots()
+    result_cache: dict[int, dict] = {}
+    rows = []
+
+    async def get_result(fixture_id: int) -> dict:
+        if fixture_id not in result_cache:
+            result_cache[fixture_id] = await football_client._get(f"matches/{fixture_id}")
+        return result_cache[fixture_id]
+
+    for snapshot in snapshots:
+        for market_key in ("btts_yes", "over_25"):
+            for pick in snapshot.get(market_key, []):
+                fixture_id = int(pick["fixture_id"])
+                row = {
+                    "snapshot_id": snapshot["id"],
+                    "selection_date": snapshot["selection_date"],
+                    "fixture_id": fixture_id,
+                    "match": pick["match"],
+                    "market": pick["market"],
+                    "model_probability": pick.get("model_probability", pick.get("probability")),
+                    "best_odds": pick.get("best_odds"),
+                    "status": "unavailable",
+                    "actual_score": None,
+                    "correct": None,
+                }
+                try:
+                    match_data = await get_result(fixture_id)
+                    status = match_data.get("status", "UNKNOWN")
+                    score = match_data.get("score", {}).get("fullTime", {})
+                    home_goals, away_goals = score.get("home"), score.get("away")
+                    if status not in ("FINISHED", "AWARDED") or home_goals is None or away_goals is None:
+                        row["status"] = "pending"
+                    else:
+                        row["status"] = "finished"
+                        row["actual_score"] = f"{home_goals}-{away_goals}"
+                        if market_key == "btts_yes":
+                            row["correct"] = home_goals > 0 and away_goals > 0
+                        else:
+                            row["correct"] = home_goals + away_goals >= 3
+                except Exception as exc:
+                    logger.warning("Daily market audit failed for fixture %s: %s", fixture_id, exc)
+                rows.append(row)
+
+    def summarize(items: list[dict]) -> dict:
+        evaluated = [item for item in items if item["correct"] is not None]
+        wins = sum(1 for item in evaluated if item["correct"])
+        return {
+            "total": len(items),
+            "evaluated": len(evaluated),
+            "correct": wins,
+            "incorrect": len(evaluated) - wins,
+            "pending": sum(1 for item in items if item["status"] == "pending"),
+            "unavailable": sum(1 for item in items if item["status"] == "unavailable"),
+            "accuracy_percent": round(wins * 100 / len(evaluated), 2) if evaluated else None,
+        }
+
+    btts_rows = [row for row in rows if row["market"] == "BTTS - Sí"]
+    over_rows = [row for row in rows if row["market"] == "Over 2.5"]
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "overall": summarize(rows),
+        "btts_yes": summarize(btts_rows),
+        "over_25": summarize(over_rows),
+        "results": rows,
+        "note": "Solo se evalúan partidos finalizados con marcador completo. Los porcentajes no incluyen pendientes ni resultados no disponibles.",
+    }
 
 
 @router.get("/predictions", response_model=list[Prediction])
