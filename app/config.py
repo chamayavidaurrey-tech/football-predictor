@@ -6,6 +6,7 @@ class Settings(BaseSettings):
 
     football_data_key: str = ""
     groq_api_key: str = ""
+    odds_api_key: str = ""
     current_season: int = 2026
 
     # Les 5 grands championnats (codes football-data.org)
@@ -18,6 +19,7 @@ class Settings(BaseSettings):
     }
 
     FOOTBALL_DATA_BASE_URL: str = "https://api.football-data.org/v4"
+    ODDS_API_BASE_URL: str = "https://api.the-odds-api.com/v4"
 
 
 settings = Settings()
