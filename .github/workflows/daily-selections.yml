@@ -1,0 +1,18 @@
+name: Publish daily football selections
+on:
+  schedule:
+    # 12:00 America/Lima (UTC-5). GitHub may start scheduled jobs a little late.
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render and publish the one daily decision
+        run: |
+          curl --fail --show-error --silent --retry 3 --retry-delay 20 \
+            "https://ai-pronosticos-futbol.onrender.com/daily-selections/publish"
