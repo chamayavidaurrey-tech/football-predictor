@@ -1,9 +1,10 @@
-"""Persistent snapshots and result evaluation for daily BTTS/Over 2.5 selections."""
+"""Daily snapshots; one immutable strict-v2 decision per Peru-local date."""
 import json
 from pathlib import Path
 from typing import Any
 
 _HISTORY_FILE = Path("data/daily_market_history.json")
+SELECTION_VERSION = "strict-v2"
 
 
 def _load() -> dict[str, Any]:
@@ -26,11 +27,23 @@ def _persist(data: dict[str, Any]) -> None:
     temp_path.replace(_HISTORY_FILE)
 
 
-def save_snapshot(selections: Any) -> dict[str, Any]:
-    """Save the exact returned picks and source/model fields as an immutable snapshot."""
+def get_snapshot_for_date(selection_date: str) -> dict[str, Any] | None:
     data = _load()
+    for snapshot in reversed(data["snapshots"]):
+        if snapshot.get("selection_date") == selection_date and snapshot.get("selection_version") == SELECTION_VERSION:
+            return snapshot
+    return None
+
+
+def save_snapshot(selections: Any) -> dict[str, Any]:
+    """Idempotently save exactly one strict-v2 decision per selection date."""
+    data = _load()
+    for snapshot in reversed(data["snapshots"]):
+        if snapshot.get("selection_date") == selections.selection_date and snapshot.get("selection_version") == SELECTION_VERSION:
+            return snapshot
     snapshot = {
         "id": data["next_id"],
+        "selection_version": SELECTION_VERSION,
         "generated_at": selections.generated_at.isoformat(),
         "selection_date": selections.selection_date,
         "candidate_count": selections.candidate_count,
