@@ -138,6 +138,31 @@ class FootballAPIClient:
         self._date_fixtures_cache[cache_key] = fixtures
         return fixtures
 
+
+    async def get_goal_fixtures_for_date(self, competition_codes: list[str], target_date: date) -> list[Fixture]:
+        """Return every scheduled or completed fixture for the exact Peru-local date."""
+        cache_key = f"goal:{target_date.isoformat()}:{','.join(sorted(competition_codes))}"
+        if cache_key in self._date_fixtures_cache:
+            return self._date_fixtures_cache[cache_key]
+        day = target_date.isoformat()
+        end_day = (target_date + timedelta(days=1)).isoformat()
+        data = await self._get(
+            "matches",
+            {"dateFrom": day, "dateTo": end_day, "competitions": ",".join(competition_codes)},
+        )
+        wanted = set(competition_codes)
+        lima = ZoneInfo("America/Lima")
+        fixtures = []
+        for item in data.get("matches", []):
+            code = item.get("competition", {}).get("code")
+            if code not in wanted or item.get("status") not in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "FINISHED", "AWARDED"):
+                continue
+            fixture = self._parse_fixture(item, code)
+            if fixture.date.astimezone(lima).date() == target_date:
+                fixtures.append(fixture)
+        self._date_fixtures_cache[cache_key] = fixtures
+        return fixtures
+
     async def get_fixture_by_id(self, fixture_id: int) -> Fixture | None:
         data = await self._get(f"matches/{fixture_id}")
         if not data:
