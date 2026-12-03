@@ -14,6 +14,7 @@ from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
 from app.services.market_selector import estimate_markets, make_market_pick, rank_goal_match
 from app.services.odds_api import odds_client
+from app.services.sofascore_api import sofascore_client
 from app.services import history as combo_history
 from app.services import daily_market_history
 
@@ -807,3 +808,78 @@ async def get_prediction_by_fixture(fixture_id: int):
         raise HTTPException(status_code=502, detail=f"Erreur analyse IA : {str(e)}")
 
     return prediction
+
+ 
+@router.get("/sofascore/status")
+async def sofascore_status():
+    """Comprueba la conexión real con Sofascore RapidAPI sin revelar la clave."""
+    if not sofascore_client.configured:
+        return {
+            "provider": "Sofascore via RapidAPI",
+            "configured": False,
+            "connected": False,
+            "message": "Falta configurar RAPIDAPI_KEY en las variables privadas del servidor.",
+        }
+    try:
+        payload = await sofascore_client.search("football", "all", 0)
+        results = payload.get("results", [])
+        return {
+            "provider": "Sofascore via RapidAPI",
+            "configured": True,
+            "connected": True,
+            "search_results": len(results) if isinstance(results, list) else 0,
+            "message": "La autenticación y el endpoint de búsqueda respondieron correctamente.",
+        }
+    except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning("Sofascore RapidAPI health check failed (HTTP %s): %s", status_code, exc)
+        return {
+            "provider": "Sofascore via RapidAPI",
+            "configured": True,
+            "connected": False,
+            "http_status": status_code,
+            "message": "Sofascore no respondió correctamente. Revisa la clave, suscripción y cuota en RapidAPI.",
+        }
+
+
+@router.get("/sofascore/search")
+async def sofascore_search(q: str = Query(min_length=2, max_length=80), search_type: str = "all", page: int = Query(default=0, ge=0)):
+    """Busca equipos, jugadores y torneos en Sofascore."""
+    try:
+        return await sofascore_client.search(q, search_type, page)
+    except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning("Sofascore search failed (HTTP %s): %s", status_code, exc)
+        raise HTTPException(status_code=502, detail="No se pudo consultar Sofascore. Verifica la conexión y el plan RapidAPI.") from exc
+
+
+@router.get("/sofascore/fixtures/{target_date}")
+async def sofascore_fixtures(target_date: date_cls):
+    """Consulta el calendario de fútbol de Sofascore para una fecha."""
+    try:
+        return await sofascore_client.fixtures_by_date(target_date)
+    except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning("Sofascore fixtures failed (HTTP %s): %s", status_code, exc)
+        raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos de Sofascore. Verifica que tu plan permita este endpoint.") from exc
+
+
+@router.get("/sofascore/events/{event_id}/{data_type}")
+async def sofascore_event_data(event_id: int, data_type: str):
+    """Consulta estadísticas, alineaciones, H2H, mapa de tiros o detalles del evento."""
+    methods = {
+        "details": sofascore_client.event_details,
+        "statistics": sofascore_client.event_statistics,
+        "lineups": sofascore_client.event_lineups,
+        "h2h": sofascore_client.event_h2h,
+        "shotmap": sofascore_client.event_shotmap,
+    }
+    method = methods.get(data_type)
+    if method is None:
+        raise HTTPException(status_code=400, detail="Tipo no válido: usa details, statistics, lineups, h2h o shotmap.")
+    try:
+        return await method(event_id)
+    except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning("Sofascore event request failed (HTTP %s): %s", status_code, exc)
+        raise HTTPException(status_code=502, detail="Sofascore no devolvió esos datos para el evento. Revisa el endpoint y tu plan.") from exc
