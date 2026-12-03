@@ -151,7 +151,7 @@ class FootballAPIClient:
         # Query a wide UTC window, then filter the exact America/Lima date.
         day = target_date.isoformat()
         end_day = (target_date + timedelta(days=2)).isoformat()
-        data = await self._get("matches", {"dateFrom": day, "dateTo": end_day})
+        data = await self._get("matches", {"dateFrom": day, "dateTo": end_day, "limit": 500})
         lima = ZoneInfo("America/Lima")
         fixtures = []
         allowed_statuses = ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "FINISHED", "AWARDED")
