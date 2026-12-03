@@ -20,8 +20,8 @@ def team_stats(team_id, name, scored_home, conceded_home, scored_away, conceded_
         draws=2,
         losses=1,
         played_games=8,
-        home_played_games=4,
-        away_played_games=4,
+        home_played_games=6,
+        away_played_games=6,
     )
 
 
