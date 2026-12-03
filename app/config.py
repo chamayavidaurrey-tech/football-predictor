@@ -22,3 +22,7 @@ class Settings(BaseSettings):
 
     FOOTBALL_DATA_BASE_URL: str = "https://api.football-data.org/v4"
     ODDS_API_BASE_URL: str = "https://api.the-odds-api.com/v4"
+
+
+# Shared application settings instance imported by the API clients and routers.
+settings = Settings()
