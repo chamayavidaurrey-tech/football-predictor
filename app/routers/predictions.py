@@ -99,31 +99,17 @@ async def get_leagues():
     ]
 
 
-@router.get("/daily-selections", response_model=DailyMarketSelections)
-async def get_daily_market_selections(
-    selection_date: str | None = Query(default=None, alias="date", description="Fecha local de Perú YYYY-MM-DD"),
-    leagues: str = Query(default="PL,PD,BL1,SA,FL1", description="Códigos de ligas"),
-):
-    """Always ranks the best available three candidates per market for the selected Peru date."""
-    try:
-        target_date = date_cls.fromisoformat(selection_date) if selection_date else datetime.now(ZoneInfo("America/Lima")).date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Fecha inválida. Usa YYYY-MM-DD.")
-
-    league_codes = list(dict.fromkeys(c.strip().upper() for c in leagues.split(",") if c.strip()))
-    unsupported = [code for code in league_codes if code not in settings.SUPPORTED_LEAGUES]
-    if not league_codes or unsupported:
-        raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
-
+async def _build_daily_market_selections(target_date, league_codes: list[str]) -> DailyMarketSelections:
+    """Review every scheduled fixture in the selected leagues on the Peru-local date."""
     try:
         fixtures = await football_client.get_fixtures_for_leagues_date(league_codes, target_date)
     except Exception as exc:
         logger.exception("Daily fixture discovery failed")
-        raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos del día.") from exc
-
+        raise HTTPException(status_code=502, detail="No se pudieron consultar todos los partidos del día.") from exc
 
     btts_candidates = []
     over_candidates = []
+    rejected = 0
     for fixture in fixtures:
         try:
             home_stats, away_stats = await asyncio.gather(
@@ -132,32 +118,34 @@ async def get_daily_market_selections(
             )
             market_stats = estimate_markets(home_stats, away_stats)
             odds_data = await odds_client.enrich_fixture(fixture)
-            btts_candidates.append(make_market_pick(
-                fixture, market_stats, "BTTS_YES", odds_data.get("BTTS_YES")
-            ))
-            over_candidates.append(make_market_pick(
-                fixture, market_stats, "OVER_25", odds_data.get("OVER_25")
-            ))
+            btts_pick = make_market_pick(fixture, market_stats, "BTTS_YES", odds_data.get("BTTS_YES"))
+            over_pick = make_market_pick(fixture, market_stats, "OVER_25", odds_data.get("OVER_25"))
+            if btts_pick["probability"] >= 62.0 and btts_pick["data_reliability"] >= 0.85:
+                btts_candidates.append(btts_pick)
+            if over_pick["probability"] >= 62.0 and over_pick["data_reliability"] >= 0.85:
+                over_candidates.append(over_pick)
         except Exception as exc:
-            logger.info("Fixture %s excluded from market ranking: %s", fixture.id, exc)
+            rejected += 1
+            logger.info("Fixture %s excluded from strict daily ranking: %s", fixture.id, exc)
 
-    # Rank separately: the same match can legitimately qualify for both markets.
     btts_candidates.sort(key=lambda item: (item["selection_score"], item["data_reliability"], item["probability"]), reverse=True)
-    over_candidates.sort(key=lambda item: (item["probability"], item["data_reliability"], item["expected_total_goals"]), reverse=True)
-
+    over_candidates.sort(key=lambda item: (item["selection_score"], item["data_reliability"], item["probability"]), reverse=True)
     selected_btts = btts_candidates[:3]
     selected_over = over_candidates[:3]
-    shortfall = []
+
+    shortages = []
     if len(selected_btts) < 3:
-        shortfall.append(f"BTTS: {len(selected_btts)}/3 candidatos con estadísticas válidas")
+        shortages.append(f"BTTS: solo {len(selected_btts)}/3 candidatos superaron los filtros")
     if len(selected_over) < 3:
-        shortfall.append(f"Over 2.5: {len(selected_over)}/3 candidatos con estadísticas válidas")
+        shortages.append(f"Over 2.5: solo {len(selected_over)}/3 candidatos superaron los filtros")
     note = (
-        "Se muestran los tres mejores candidatos disponibles por mercado. " +
-        ("No se inventan partidos ni estadísticas; " + "; ".join(shortfall) + "." if shortfall else
-         "Las probabilidades son estimaciones estadísticas, no garantías ni cuotas de casas.")
+        f"Revisión completa: {len(fixtures)} partidos programados; {rejected} excluidos por datos insuficientes. "
+        "Solo se publican selecciones con splits local/visitante, al menos 5 partidos de muestra por sede, "
+        "fiabilidad >=85% y probabilidad del modelo >=62%. "
+        + (" ".join(shortages) if shortages else "Los 3 candidatos de cada mercado superaron los filtros.")
+        + " No se fuerzan picks para completar cupos y ninguna probabilidad garantiza un resultado."
     )
-    selections = DailyMarketSelections(
+    return DailyMarketSelections(
         generated_at=datetime.now(timezone.utc),
         selection_date=target_date.isoformat(),
         btts_yes=selected_btts,
@@ -165,13 +153,39 @@ async def get_daily_market_selections(
         candidate_count=len(fixtures),
         note=note,
     )
+
+
+async def _get_or_publish_daily_selections(target_date, league_codes: list[str]) -> DailyMarketSelections:
+    existing = daily_market_history.get_snapshot_for_date(target_date.isoformat())
+    if existing:
+        return DailyMarketSelections.model_validate(existing)
+    selections = await _build_daily_market_selections(target_date, league_codes)
+    saved = daily_market_history.save_snapshot(selections)
+    return DailyMarketSelections.model_validate(saved)
+
+
+@router.get("/daily-selections", response_model=DailyMarketSelections)
+async def get_daily_market_selections(
+    selection_date: str | None = Query(default=None, alias="date", description="Fecha local de Perú YYYY-MM-DD"),
+    leagues: str = Query(default="PL,PD,BL1,SA,FL1", description="Códigos de ligas"),
+):
+    """Return the one immutable daily decision, creating it only if today's snapshot is absent."""
     try:
-        daily_market_history.save_snapshot(selections)
-    except Exception:
-        # A persistence failure must be visible in logs, but must not fabricate or
-        # suppress otherwise valid live predictions.
-        logger.exception("Could not persist daily market selection snapshot")
-    return selections
+        target_date = date_cls.fromisoformat(selection_date) if selection_date else datetime.now(ZoneInfo("America/Lima")).date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida. Usa YYYY-MM-DD.")
+    league_codes = list(dict.fromkeys(c.strip().upper() for c in leagues.split(",") if c.strip()))
+    unsupported = [code for code in league_codes if code not in settings.SUPPORTED_LEAGUES]
+    if not league_codes or unsupported:
+        raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
+    return await _get_or_publish_daily_selections(target_date, league_codes)
+
+
+@router.get("/daily-selections/publish", response_model=DailyMarketSelections)
+async def publish_daily_market_selections():
+    """Scheduled GitHub Actions entry point; publishes the five-league decision once at noon Peru time."""
+    target_date = datetime.now(ZoneInfo("America/Lima")).date()
+    return await _get_or_publish_daily_selections(target_date, list(settings.SUPPORTED_LEAGUES.keys()))
 
 
 @router.get("/daily-selections/history")
