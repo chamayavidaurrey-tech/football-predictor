@@ -14,7 +14,8 @@ from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
 from app.services.market_selector import estimate_markets, make_market_pick
 from app.services.odds_api import odds_client
-from app.services import history as combo_history\nfrom app.services import daily_market_history
+from app.services import history as combo_history
+from app.services import daily_market_history
 
 router = APIRouter()
 football_client = FootballAPIClient()
