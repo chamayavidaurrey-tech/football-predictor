@@ -204,8 +204,9 @@ def _poisson_probability(lam: float, goals: int) -> float:
     return exp(-lam) * (lam ** goals) / factorial(goals)
 
 
-def _winner_market_pick(fixture, stats: dict) -> dict:
-    """Estimate 1X2 probabilities from a Poisson score matrix."""
+def _winner_market_pick(fixture, stats: dict, odds: dict | None = None) -> dict:
+    """Estimate 1X2 from Poisson and attach a real bookmaker price when available."""
+    odds = odds or {}
     home_lambda = float(stats["expected_home_goals"])
     away_lambda = float(stats["expected_away_goals"])
     home_win = draw = away_win = 0.0
@@ -219,11 +220,11 @@ def _winner_market_pick(fixture, stats: dict) -> dict:
             else:
                 away_win += probability
     outcomes = [
-        ("1", fixture.home_team.name, home_win),
-        ("X", "Empate", draw),
-        ("2", fixture.away_team.name, away_win),
+        ("1", fixture.home_team.name, home_win, odds.get("HOME_WIN", {})),
+        ("X", "Empate", draw, {}),
+        ("2", fixture.away_team.name, away_win, odds.get("AWAY_WIN", {})),
     ]
-    outcome, team, probability = max(outcomes, key=lambda item: item[2])
+    outcome, team, probability, price = max(outcomes, key=lambda item: item[2])
     return {
         "fixture_id": fixture.id,
         "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
@@ -242,8 +243,12 @@ def _winner_market_pick(fixture, stats: dict) -> dict:
         "expected_away_goals": stats["expected_away_goals"],
         "expected_total_goals": stats["expected_total_goals"],
         "data_reliability": stats["data_reliability"],
+        "best_odds": price.get("best_odds"),
+        "best_bookmaker": price.get("best_bookmaker"),
+        "bookmaker_count": price.get("bookmaker_count", 0),
+        "odds_source": price.get("odds_source"),
         "confidence": "high" if probability >= .68 else "medium",
-        "selection_note": "Probabilidades 1X2 calculadas con matriz Poisson y estadísticas local/visitante.",
+        "selection_note": "Probabilidad 1X2 estimada con matriz Poisson; la cuota mostrada procede de una casa real cuando está disponible.",
     }
 
 
@@ -284,7 +289,7 @@ async def get_world_market_selections(
             )
             stats = estimate_markets(home, away)
             odds = await odds_client.enrich_fixture(fixture)
-            winner = _winner_market_pick(fixture, stats)
+            winner = _winner_market_pick(fixture, stats, odds)
             over = make_market_pick(fixture, stats, "OVER_25", odds.get("OVER_25"))
             btts = make_market_pick(fixture, stats, "BTTS_YES", odds.get("BTTS_YES"))
             analysed.append({
@@ -300,7 +305,7 @@ async def get_world_market_selections(
     # Priority order is intentional: once a fixture is selected in one market,
     # it cannot appear in either of the other two lists.
     winners = sorted(
-        (r["winner"] for r in analysed if r["winner"]["probability"] >= 60.0 and r["winner"]["outcome"] != "X" and r["winner"]["draw_probability"] <= 28.0),
+        (r["winner"] for r in analysed if r["winner"]["probability"] >= 60.0 and r["winner"]["outcome"] != "X" and r["winner"]["draw_probability"] <= 28.0 and r["winner"]["best_odds"] is not None),
         key=lambda p: (p["probability"], p["data_reliability"]), reverse=True
     )[:10]
     used_ids = {p["fixture_id"] for p in winners}
@@ -324,7 +329,7 @@ async def get_world_market_selections(
         "winner_direct": winners,
         "over_25": overs,
         "btts_yes": btts,
-        "note": "Rankings independientes y sin partidos repetidos. Ganador directo excluye empates. Umbrales mínimos: ganador 60%, Over 2.5 62%, BTTS 60%, fiabilidad estadística >=85% para mercados de goles. Los cupos no se completan artificialmente."
+        "note": "Rankings independientes y sin partidos repetidos. Ganador directo excluye empates y exige cuota real confirmada por casa de apuestas; umbral de modelo 60% y probabilidad de empate <=28%. Over 2.5 exige 62%; BTTS exige 60%; los mercados de goles exigen fiabilidad estadística >=85%. Los cupos no se completan artificialmente."
     }
     _world_market_cache[cache_key] = (time.monotonic(), result)
     return result
