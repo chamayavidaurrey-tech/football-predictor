@@ -12,7 +12,7 @@ from math import prod
 from app.models.schemas import Prediction, LeagueResponse, MatchAnalysisInput, ComboPick, ComboRecommendation, ComboHistoryEntry, DailyMarketSelections
 from app.services.football_api import FootballAPIClient
 from app.services.predictor import FootballPredictor
-from app.services.market_selector import estimate_markets, make_market_pick
+from app.services.market_selector import estimate_markets, make_market_pick, rank_goal_match
 from app.services.odds_api import odds_client
 from app.services import history as combo_history
 from app.services import daily_market_history
@@ -193,6 +193,80 @@ async def publish_daily_market_selections():
     if (now_lima.hour, now_lima.minute) < (12, 0):
         raise HTTPException(status_code=409, detail="Aún no son las 12:00 en Perú; publicación no iniciada.")
     return await _get_or_publish_daily_selections(now_lima.date(), list(settings.SUPPORTED_LEAGUES.keys()))
+
+
+
+_goal_scan_cache: dict[str, tuple[float, dict]] = {}
+
+
+@router.get("/goal-fixtures")
+async def get_goal_fixtures(
+    selection_date: str = Query(..., alias="date", description="Fecha local de Perú YYYY-MM-DD"),
+):
+    """Analyse all matches on a Peru-local date for high-scoring, both-teams-to-score potential."""
+    import time
+    from math import isfinite
+    try:
+        target = date_cls.fromisoformat(selection_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida. Usa YYYY-MM-DD.")
+    cache_key = target.isoformat()
+    cached = _goal_scan_cache.get(cache_key)
+    if cached and time.monotonic() - cached[0] < 1800:
+        return cached[1]
+
+    codes = list(settings.SUPPORTED_LEAGUES.keys())
+    try:
+        fixtures = await football_client.get_goal_fixtures_for_date(codes, target)
+    except Exception as exc:
+        logger.exception("Goal fixture discovery failed")
+        raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos de esa fecha.") from exc
+
+    rows = []
+    for fixture in fixtures:
+        try:
+            home, away = await asyncio.gather(
+                football_client.get_team_statistics(fixture.home_team.id, fixture.league.id, is_home=True, include_recent=True),
+                football_client.get_team_statistics(fixture.away_team.id, fixture.league.id, is_home=False, include_recent=True),
+            )
+            stats = estimate_markets(home, away)
+            h2h = await football_client.get_h2h(fixture.id)
+            odds = await odds_client.enrich_fixture(fixture)
+            ranking = rank_goal_match(stats, home, away, h2h, odds)
+            # Require both attacks to contribute; avoid one-sided high-total fixtures.
+            eligible = (
+                stats["expected_home_goals"] >= 0.90
+                and stats["expected_away_goals"] >= 0.90
+                and ranking["btts_score"] >= 55
+                and ranking["over35_score"] >= 30
+            )
+            rows.append({
+                "fixture_id": fixture.id,
+                "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
+                "league": fixture.league.name,
+                "date": fixture.date.isoformat(),
+                "status": "scheduled",
+                "eligible": eligible,
+                **ranking,
+            })
+        except Exception as exc:
+            logger.info("Goal scan skipped fixture %s: %s", fixture.id, exc)
+            rows.append({
+                "fixture_id": fixture.id, "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
+                "league": fixture.league.name, "date": fixture.date.isoformat(),
+                "status": "insufficient_data", "eligible": False, "reason": str(exc)[:180],
+            })
+    rows.sort(key=lambda row: (row.get("eligible", False), row.get("btts_score", 0) + row.get("over35_score", 0)), reverse=True)
+    result = {
+        "selection_date": target.isoformat(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "fixtures_reviewed": len(fixtures),
+        "eligible_count": sum(1 for row in rows if row.get("eligible")),
+        "matches": rows,
+        "note": "Ensamble explicable: Poisson por sede, últimos 5 partidos, H2H y consenso de cuotas cuando existe. Los partidos con datos incompletos se muestran como no evaluables; no se inventan señales. El escaneo se cachea 30 minutos.",
+    }
+    _goal_scan_cache[cache_key] = (time.monotonic(), result)
+    return result
 
 
 @router.get("/daily-selections/history")
