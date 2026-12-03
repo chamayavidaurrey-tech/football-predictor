@@ -78,7 +78,7 @@ class FootballAPIClient:
             league=LeagueInfo(
                 id=competition_code,
                 name=comp.get("name", settings.SUPPORTED_LEAGUES.get(competition_code, "")),
-                country=LEAGUE_COUNTRIES.get(competition_code, ""),
+                country=LEAGUE_COUNTRIES.get(competition_code) or comp.get("area", {}).get("name", ""),
                 logo=comp.get("emblem", ""),
             ),
             venue=item.get("venue"),
@@ -141,27 +141,30 @@ class FootballAPIClient:
         return fixtures
 
 
-    async def get_goal_fixtures_for_date(self, competition_codes: list[str], target_date: date) -> list[Fixture]:
-        """Return every scheduled or completed fixture for the exact Peru-local date."""
-        cache_key = f"goal:{target_date.isoformat()}:{','.join(sorted(competition_codes))}"
+    async def get_goal_fixtures_for_date(self, competition_codes: list[str] | None, target_date: date) -> list[Fixture]:
+        """Return fixtures from every competition exposed to this API token."""
+        cache_key = f"goal:all:{target_date.isoformat()}"
         if cache_key in self._date_fixtures_cache:
             return self._date_fixtures_cache[cache_key]
+
+        # Peru-local day spans 05:00 UTC to 05:00 UTC the following day.
+        # Query a wide UTC window, then filter the exact America/Lima date.
         day = target_date.isoformat()
-        end_day = (target_date + timedelta(days=1)).isoformat()
-        data = await self._get(
-            "matches",
-            {"dateFrom": day, "dateTo": end_day, "competitions": ",".join(competition_codes)},
-        )
-        wanted = set(competition_codes)
+        end_day = (target_date + timedelta(days=2)).isoformat()
+        data = await self._get("matches", {"dateFrom": day, "dateTo": end_day})
         lima = ZoneInfo("America/Lima")
         fixtures = []
+        allowed_statuses = ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "FINISHED", "AWARDED")
         for item in data.get("matches", []):
-            code = item.get("competition", {}).get("code")
-            if code not in wanted or item.get("status") not in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "FINISHED", "AWARDED"):
+            competition = item.get("competition") or {}
+            code = competition.get("code")
+            if not code or item.get("status") not in allowed_statuses:
                 continue
             fixture = self._parse_fixture(item, code)
             if fixture.date.astimezone(lima).date() == target_date:
                 fixtures.append(fixture)
+
+        fixtures.sort(key=lambda fixture: fixture.date)
         self._date_fixtures_cache[cache_key] = fixtures
         return fixtures
 
