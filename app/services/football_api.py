@@ -82,6 +82,8 @@ class FootballAPIClient:
                 logo=comp.get("emblem", ""),
             ),
             venue=item.get("venue"),
+            status=item.get("status"),
+            score=(str(item.get("score", {}).get("fullTime", {}).get("home")) + "-" + str(item.get("score", {}).get("fullTime", {}).get("away")) if item.get("score", {}).get("fullTime", {}).get("home") is not None and item.get("score", {}).get("fullTime", {}).get("away") is not None else None),
         )
 
     async def get_fixtures(self, competition_code: str, next_n: int = 5) -> list[Fixture]:
