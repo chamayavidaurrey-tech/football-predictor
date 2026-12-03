@@ -498,7 +498,9 @@
       </div>
       <div class="card-body">
         <div class="summary-box">🏆 Pronóstico: <strong>${p.pick}</strong> · ${p.probability}%</div>
+        <div class="predictions-row"><div class="pred-badge"><div class="label">Cuota real</div><div class="value">${p.best_odds ? "@" + Number(p.best_odds).toFixed(2) : "No disponible"}</div><div class="conf conf-medium">${p.best_bookmaker || "Sin casa confirmada"}</div></div><div class="pred-badge"><div class="label">Casas</div><div class="value">${p.bookmaker_count || 0}</div></div></div>
         <div class="reasoning">Local: ${p.home_win_probability}% · Empate: ${p.draw_probability}% · Visitante: ${p.away_win_probability}%</div>
+        <div class="reasoning">Cuota real cotejada con ${p.odds_source || "proveedor de cuotas"}; no se muestra cuota estimada como si fuera real.</div>
         <div class="reasoning">Goles esperados: ${p.expected_home_goals} - ${p.expected_away_goals} · Fiabilidad: ${Math.round(p.data_reliability*100)}%</div>
         <div class="reasoning">${p.selection_note}</div>
       </div>
@@ -530,9 +532,9 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "No se pudieron cargar los rankings");
       if (requestId !== worldMarketRequest) return;
-      document.getElementById("worldWinnerResults").innerHTML = data.winner_direct.map(buildWinnerCard).join("") || '<div class="history-empty">No hay 10 candidatos con respaldo suficiente para ganador directo.</div>';
-      document.getElementById("worldOverResults").innerHTML = data.over_25.map((p,i) => renderWorldGoalCard(p,i,"Más de 2.5 goles")).join("") || '<div class="history-empty">No hay candidatos suficientes para Over 2.5.</div>';
-      document.getElementById("worldBttsResults").innerHTML = data.btts_yes.map((p,i) => renderWorldGoalCard(p,i,"Ambos anotan: Sí")).join("") || '<div class="history-empty">No hay candidatos suficientes para BTTS.</div>';
+      document.getElementById("worldWinnerResults").innerHTML = data.winner_direct.map(buildWinnerCard).join("") || '<div class="history-empty">No hay suficientes candidatos con probabilidad sólida y cuota real confirmada. No se completan los 10 puestos artificialmente.</div>';
+      document.getElementById("worldOverResults").innerHTML = data.over_25.map((p,i) => renderWorldGoalCard(p,i,"Más de 2.5 goles")).join("") || '<div class="history-empty">No hay partidos suficientes con estadísticas fiables para Over 2.5.</div>';
+      document.getElementById("worldBttsResults").innerHTML = data.btts_yes.map((p,i) => renderWorldGoalCard(p,i,"Ambos anotan: Sí")).join("") || '<div class="history-empty">No hay partidos suficientes con estadísticas fiables para Ambos anotan.</div>';
       meta.textContent = data.fixtures_analysed + " analizados · " + data.fixtures_skipped + " sin datos · " + date;
       note.textContent = data.note + " Cobertura: " + data.competitions_scope + ". Partidos encontrados: " + data.fixtures_found + ".";
     } catch (error) {
