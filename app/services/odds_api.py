@@ -51,7 +51,6 @@ SPORT_KEYS = {
     "TUR": "soccer_turkey_super_league",
     "WC": "soccer_fifa_world_cup",
     "BCL": "soccer_conmebol_libertadores",
-    "BSA": "soccer_brazil_campeonato",
     "CLI": "soccer_conmebol_copa_libertadores",
     "CSA": "soccer_conmebol_copa_sudamericana",
 }
