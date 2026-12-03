@@ -154,6 +154,8 @@ class MarketPick(BaseModel):
     best_bookmaker: str | None = None
     bookmaker_count: int = 0
     odds_source: str | None = None
+    home_sample_games: int | None = None
+    away_sample_games: int | None = None
 
 
 class DailyMarketSelections(BaseModel):
