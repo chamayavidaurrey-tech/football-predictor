@@ -242,6 +242,19 @@
     <div id="goalScannerStatus" class="goal-note">El detector mundial revisa automáticamente los partidos disponibles para esta fecha.</div>
     <div id="goalScannerResults"></div>
   </div>
+  <div class="panel" id="worldMarketsPanel" style="margin-top:24px;">
+    <div class="results-header"><h2>🌍 Rankings mundiales automáticos</h2><span class="results-count" id="worldMarketsMeta">Preparando análisis…</span></div>
+    <p class="goal-note" id="worldMarketsNote">Los algoritmos ordenan por separado ganador directo, Over 2.5 y ambos anotan. Un partido solo puede aparecer en una sección.</p>
+    <div class="day-tabs" id="worldMarketTabs">
+      <button class="day-tab active" data-market="winner" onclick="showWorldMarket('winner')">🏆 Ganador directo · Top 10</button>
+      <button class="day-tab" data-market="over" onclick="showWorldMarket('over')">⚽ Más de 2.5</button>
+      <button class="day-tab" data-market="btts" onclick="showWorldMarket('btts')">🥅 Ambos anotan</button>
+    </div>
+    <div id="worldWinnerResults" class="cards-grid"></div>
+    <div id="worldOverResults" class="cards-grid" style="display:none;"></div>
+    <div id="worldBttsResults" class="cards-grid" style="display:none;"></div>
+  </div>
+
   <div id="dailySelectionSection" style="display:none;margin-bottom:28px;">
     <div class="results-header"><h2>🎯 Selecciones diarias: 3 + 3</h2><span class="results-count" id="dailySelectionMeta"></span></div>
     <h3 style="margin:14px 0 10px;color:#3fb950;">BTTS – Sí · Mejores 3</h3>
@@ -469,6 +482,67 @@
     </div>`;
   }
 
+  let worldMarketRequest = 0;
+  function showWorldMarket(market) {
+    document.querySelectorAll("#worldMarketTabs .day-tab").forEach(b => b.classList.toggle("active", b.dataset.market === market));
+    document.getElementById("worldWinnerResults").style.display = market === "winner" ? "grid" : "none";
+    document.getElementById("worldOverResults").style.display = market === "over" ? "grid" : "none";
+    document.getElementById("worldBttsResults").style.display = market === "btts" ? "grid" : "none";
+  }
+  function buildWinnerCard(p, index) {
+    return `<div class="card">
+      <div class="card-header">
+        <div class="card-league">#${index+1} · ${p.league} · ${p.country || ""}</div>
+        <div class="card-teams">${p.match}</div>
+        <div class="card-date">📅 ${fmt(p.date)}</div>
+      </div>
+      <div class="card-body">
+        <div class="summary-box">🏆 Pronóstico: <strong>${p.pick}</strong> · ${p.probability}%</div>
+        <div class="reasoning">Local: ${p.home_win_probability}% · Empate: ${p.draw_probability}% · Visitante: ${p.away_win_probability}%</div>
+        <div class="reasoning">Goles esperados: ${p.expected_home_goals} - ${p.expected_away_goals} · Fiabilidad: ${Math.round(p.data_reliability*100)}%</div>
+        <div class="reasoning">${p.selection_note}</div>
+      </div>
+    </div>`;
+  }
+  function renderWorldGoalCard(p, index, marketTitle) {
+    return `<div class="card">
+      <div class="card-header">
+        <div class="card-league">#${index+1} · ${p.league}</div>
+        <div class="card-teams">${p.match}</div>
+        <div class="card-date">📅 ${fmt(p.date)}</div>
+      </div>
+      <div class="card-body">
+        <div class="summary-box">${marketTitle}: <strong>${p.probability}%</strong> · Confianza ${confLabel(p.confidence)}</div>
+        <div class="reasoning">Goles esperados: ${p.expected_home_goals} - ${p.expected_away_goals} (total ${p.expected_total_goals})</div>
+        <div class="reasoning">Fiabilidad: ${Math.round(p.data_reliability*100)}% · Muestra local/visitante: ${p.home_sample_games ?? "—"}/${p.away_sample_games ?? "—"}</div>
+        <div class="reasoning">${p.best_odds ? "Mejor cuota: @" + p.best_odds + " · " + (p.best_bookmaker || "") : "Cuotas reales no disponibles"}</div>
+      </div>
+    </div>`;
+  }
+  async function loadWorldMarkets() {
+    const requestId = ++worldMarketRequest;
+    const date = peruDateOffset(0);
+    const meta = document.getElementById("worldMarketsMeta");
+    const note = document.getElementById("worldMarketsNote");
+    meta.textContent = "Analizando partidos de todo el mundo…";
+    try {
+      const response = await fetch("/world-market-selections?date=" + date);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "No se pudieron cargar los rankings");
+      if (requestId !== worldMarketRequest) return;
+      document.getElementById("worldWinnerResults").innerHTML = data.winner_direct.map(buildWinnerCard).join("") || '<div class="history-empty">No hay 10 candidatos con respaldo suficiente para ganador directo.</div>';
+      document.getElementById("worldOverResults").innerHTML = data.over_25.map((p,i) => renderWorldGoalCard(p,i,"Más de 2.5 goles")).join("") || '<div class="history-empty">No hay candidatos suficientes para Over 2.5.</div>';
+      document.getElementById("worldBttsResults").innerHTML = data.btts_yes.map((p,i) => renderWorldGoalCard(p,i,"Ambos anotan: Sí")).join("") || '<div class="history-empty">No hay candidatos suficientes para BTTS.</div>';
+      meta.textContent = data.fixtures_analysed + " analizados · " + data.fixtures_skipped + " sin datos · " + date;
+      note.textContent = data.note + " Cobertura: " + data.competitions_scope + ". Partidos encontrados: " + data.fixtures_found + ".";
+    } catch (error) {
+      if (requestId === worldMarketRequest) {
+        meta.textContent = "No disponible";
+        note.textContent = "Error al actualizar los rankings: " + error.message;
+      }
+    }
+  }
+
   let goalDayRequest = 0;
   function peruDateOffset(offset) {
     const now = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Lima" }));
@@ -580,7 +654,9 @@
     }
   }
 
-  loadGoalDay(0);
+  loadWorldMarkets();
+  // Refresh rankings automatically while the page remains open.
+  setInterval(loadWorldMarkets, 15 * 60 * 1000);
 
   // ── HISTORY ──────────────────────────────────────────────
   let historyVisible = false;
