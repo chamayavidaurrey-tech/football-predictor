@@ -313,12 +313,12 @@ async def get_world_market_selections(
     overs = sorted(
         (r["over"] for r in analysed if r["over"]["probability"] >= 62.0 and r["over"]["data_reliability"] >= .85 and r["over"]["fixture_id"] not in used_ids),
         key=lambda p: (p["selection_score"], p["data_reliability"]), reverse=True
-    )[:10]
+    )[:3]
     used_ids.update(p["fixture_id"] for p in overs)
     btts = sorted(
         (r["btts"] for r in analysed if r["btts"]["probability"] >= 60.0 and r["btts"]["data_reliability"] >= .85 and r["btts"]["fixture_id"] not in used_ids),
         key=lambda p: (p["selection_score"], p["data_reliability"]), reverse=True
-    )[:10]
+    )[:3]
 
     result = {
         "selection_date": target.isoformat(),
@@ -330,7 +330,8 @@ async def get_world_market_selections(
         "winner_direct": winners,
         "over_25": overs,
         "btts_yes": btts,
-        "note": "Rankings independientes y sin partidos repetidos. Ganador directo excluye empates y exige cuota real confirmada por casa de apuestas; umbral de modelo 60% y probabilidad de empate <=28%. Over 2.5 exige 62%; BTTS exige 60%; los mercados de goles exigen fiabilidad estadística >=85%. Los cupos no se completan artificialmente."
+        "selection_limits": {"winner_direct": 10, "over_25": 3, "btts_yes": 3},
+        "note": "Objetivo: hasta 10 ganadores directos, hasta 3 Over 2.5 y hasta 3 BTTS. Rankings independientes y sin partidos repetidos. Ganador directo excluye empates y exige cuota real confirmada por casa de apuestas; umbral de modelo 60% y probabilidad de empate <=28%. Over 2.5 exige 62%; BTTS exige 60%; los mercados de goles exigen fiabilidad estadística >=85%. Los cupos no se completan artificialmente."
     }
     _world_market_cache[cache_key] = (time.monotonic(), result)
     return result
