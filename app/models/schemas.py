@@ -24,6 +24,8 @@ class Fixture(BaseModel):
     away_team: TeamInfo
     league: LeagueInfo
     venue: str | None = None
+    status: str | None = None
+    score: str | None = None
 
 
 class RecentMatch(BaseModel):
