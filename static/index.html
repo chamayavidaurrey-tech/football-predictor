@@ -172,6 +172,17 @@
     .btn-view { background: rgba(88,166,255,0.15); color: #58a6ff; border: 1px solid rgba(88,166,255,0.3); }
     .btn-delete { background: rgba(248,81,73,0.1); color: #f85149; border: 1px solid rgba(248,81,73,0.25); }
     .history-empty { padding: 28px; text-align: center; color: #8b949e; font-size: 0.88rem; }
+    .day-tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+    .day-tab { border:1px solid #30363d; background:#21262d; color:#c9d1d9; padding:9px 18px; border-radius:9px; cursor:pointer; font-weight:700; }
+    .day-tab.active { background:#1f6feb; border-color:#388bfd; color:white; }
+    .goal-card { background:#161b22; border:1px solid #30363d; border-radius:12px; padding:15px; margin-bottom:12px; }
+    .goal-card.eligible { border-color:#238636; }
+    .goal-meta { color:#8b949e; font-size:.76rem; margin-bottom:7px; }
+    .goal-match { font-weight:750; font-size:1rem; margin-bottom:10px; }
+    .goal-scores { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+    .goal-chip { background:#21262d; border-radius:7px; padding:6px 9px; font-size:.78rem; }
+    .goal-signals { color:#8b949e; font-size:.76rem; line-height:1.6; margin-top:8px; }
+    .goal-note { color:#8b949e; font-size:.78rem; margin:10px 0; line-height:1.5; }
   </style>
 </head>
 <body>
@@ -220,6 +231,17 @@
   <div class="loader" id="loader"><div class="spinner"></div><p id="loaderMsg">Chargement...</p></div>
   <div class="error-box" id="errorBox"></div>
 
+  <div class="panel" id="goalScannerPanel">
+    <div class="results-header"><h2>⚽ Detector de partidos con goles</h2><span class="results-count" id="goalScannerMeta">Ayer · Hoy · Mañana</span></div>
+    <div class="day-tabs">
+      <button class="day-tab" data-day="-1" onclick="loadGoalDay(-1)">Ayer</button>
+      <button class="day-tab active" data-day="0" onclick="loadGoalDay(0)">Hoy</button>
+      <button class="day-tab" data-day="1" onclick="loadGoalDay(1)">Mañana</button>
+    </div>
+    <p class="goal-note">Busca partidos con potencial de BTTS y más de 3.5 goles. Contrasta Poisson, forma reciente, H2H y cuotas cuando estén disponibles. Los datos incompletos se identifican; no se inventan.</p>
+    <div id="goalScannerStatus" class="goal-note">Selecciona una fecha para analizar todos los partidos.</div>
+    <div id="goalScannerResults"></div>
+  </div>
   <div id="dailySelectionSection" style="display:none;margin-bottom:28px;">
     <div class="results-header"><h2>🎯 Selecciones diarias: 3 + 3</h2><span class="results-count" id="dailySelectionMeta"></span></div>
     <h3 style="margin:14px 0 10px;color:#3fb950;">BTTS – Sí · Mejores 3</h3>
@@ -447,6 +469,37 @@
     </div>`;
   }
 
+  let goalDayRequest = 0;
+  function peruDateOffset(offset) {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Lima" }));
+    now.setDate(now.getDate() + offset);
+    return now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + String(now.getDate()).padStart(2,"0");
+  }
+  async function loadGoalDay(offset) {
+    const requestId = ++goalDayRequest;
+    document.querySelectorAll(".day-tab").forEach(b => b.classList.toggle("active", Number(b.dataset.day) === offset));
+    const targetDate = peruDateOffset(offset);
+    const status = document.getElementById("goalScannerStatus");
+    const results = document.getElementById("goalScannerResults");
+    status.textContent = "Revisando todos los partidos de " + targetDate + ". Puede tardar por el límite de consultas del proveedor.";
+    results.innerHTML = "";
+    try {
+      const response = await fetch("/goal-fixtures?date=" + targetDate);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "No se pudo analizar la fecha");
+      if (requestId !== goalDayRequest) return;
+      document.getElementById("goalScannerMeta").textContent = data.fixtures_reviewed + " partidos revisados · " + data.eligible_count + " destacados";
+      status.textContent = data.note;
+      if (!data.matches.length) { results.innerHTML = '<div class="history-empty">No hay partidos registrados para esta fecha en las cinco ligas conectadas.</div>'; return; }
+      results.innerHTML = data.matches.map(m => {
+        const isReady = m.status !== "insufficient_data";
+        const score = isReady ? ("BTTS combinado: " + m.btts_score + "% · Más de 3.5: " + m.over35_score + "%") : ("Datos insuficientes: " + (m.reason || "sin información verificable"));
+        const signals = m.signals_used ? m.signals_used.join(" · ") : "Sin señales suficientes";
+        return '<div class="goal-card ' + (m.eligible ? "eligible" : "") + '"><div class="goal-meta">' + m.league + " · " + fmt(m.date) + " · " + m.status + '</div><div class="goal-match">' + m.match + '</div>' +
+          (isReady ? '<div class="goal-scores"><span class="goal-chip">BTTS: ' + m.btts_score + '%</span><span class="goal-chip">Over 3.5: ' + m.over35_score + '%</span><span class="goal-chip">Goles esperados: ' + m.expected_total_goals + '</span></div><div class="goal-signals">Local ' + m.expected_home_goals + ' · Visitante ' + m.expected_away_goals + ' · Fiabilidad ' + Math.round(m.data_reliability*100) + '%<br/>Forma BTTS: ' + (m.recent_btts ?? "N/D") + '% · H2H BTTS: ' + (m.h2h_btts ?? "N/D") + '%<br/>Señales: ' + signals + '<br/>Cuota BTTS: ' + (m.best_odds_btts ?? "No disponible") + ' · Over 2.5: ' + (m.best_odds_over25 ?? "No disponible") + '</div>' : '<div class="goal-signals">' + score + '</div>') + '</div>';
+      }).join("");
+    } catch (error) { if (requestId === goalDayRequest) status.textContent = "Error: " + error.message; }
+  }
   async function loadDailySelections() {
     if (selected.size === 0) { alert("Selecciona al menos una liga."); return; }
     const leagues = [...selected].join(",");
@@ -526,6 +579,8 @@
       setLoading(false);
     }
   }
+
+  loadGoalDay(0);
 
   // ── HISTORY ──────────────────────────────────────────────
   let historyVisible = false;
