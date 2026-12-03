@@ -223,7 +223,33 @@ async def get_goal_fixtures(
         raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos de esa fecha.") from exc
 
     rows = []
+    today_lima = datetime.now(ZoneInfo("America/Lima")).date()
     for fixture in fixtures:
+        # Yesterday is a results archive only. Never use today's standings to predict a match that has already happened.
+        if target < today_lima:
+            rows.append({
+                "fixture_id": fixture.id,
+                "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
+                "league": fixture.league.name,
+                "date": fixture.date.isoformat(),
+                "status": "historical",
+                "score": fixture.score,
+                "eligible": False,
+                "reason": "Archivo de resultados; no se genera pronóstico retrospectivo.",
+            })
+            continue
+        if fixture.status not in ("SCHEDULED", "TIMED"):
+            rows.append({
+                "fixture_id": fixture.id,
+                "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
+                "league": fixture.league.name,
+                "date": fixture.date.isoformat(),
+                "status": fixture.status or "UNKNOWN",
+                "score": fixture.score,
+                "eligible": False,
+                "reason": "Partido iniciado o finalizado; no se publica como pronóstico previo.",
+            })
+            continue
         try:
             home, away = await asyncio.gather(
                 football_client.get_team_statistics(fixture.home_team.id, fixture.league.id, is_home=True, include_recent=True),
@@ -233,7 +259,6 @@ async def get_goal_fixtures(
             h2h = await football_client.get_h2h(fixture.id)
             odds = await odds_client.enrich_fixture(fixture)
             ranking = rank_goal_match(stats, home, away, h2h, odds)
-            # Require both attacks to contribute; avoid one-sided high-total fixtures.
             eligible = (
                 stats["expected_home_goals"] >= 0.90
                 and stats["expected_away_goals"] >= 0.90
@@ -245,7 +270,8 @@ async def get_goal_fixtures(
                 "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
                 "league": fixture.league.name,
                 "date": fixture.date.isoformat(),
-                "status": "scheduled",
+                "status": fixture.status or "SCHEDULED",
+                "score": fixture.score,
                 "eligible": eligible,
                 **ranking,
             })
@@ -254,7 +280,7 @@ async def get_goal_fixtures(
             rows.append({
                 "fixture_id": fixture.id, "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
                 "league": fixture.league.name, "date": fixture.date.isoformat(),
-                "status": "insufficient_data", "eligible": False, "reason": str(exc)[:180],
+                "status": "insufficient_data", "score": fixture.score, "eligible": False, "reason": str(exc)[:180],
             })
     rows.sort(key=lambda row: (row.get("eligible", False), row.get("btts_score", 0) + row.get("over35_score", 0)), reverse=True)
     result = {
