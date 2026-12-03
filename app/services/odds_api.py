@@ -142,7 +142,7 @@ class OddsAPIClient:
             return {}
 
         markets: dict[str, list[tuple[float, str, float | None]]] = {
-            "BTTS_YES": [], "OVER_25": []
+            "BTTS_YES": [], "OVER_25": [], "HOME_WIN": [], "AWAY_WIN": []
         }
         for bookmaker in event.get("bookmakers", []):
             bookmaker_name = bookmaker.get("title", "Bookmaker")
@@ -165,6 +165,13 @@ class OddsAPIClient:
                         implied_under = 1 / float(under["price"])
                         consensus = implied_over / (implied_over + implied_under)
                         markets["OVER_25"].append((float(over["price"]), bookmaker_name, consensus))
+                elif key == "h2h":
+                    home_outcome = next((o for o in outcomes if _norm(o.get("name", "")) == _norm(fixture.home_team.name)), None)
+                    away_outcome = next((o for o in outcomes if _norm(o.get("name", "")) == _norm(fixture.away_team.name)), None)
+                    if home_outcome and float(home_outcome.get("price", 0)) > 1:
+                        markets["HOME_WIN"].append((float(home_outcome["price"]), bookmaker_name, None))
+                    if away_outcome and float(away_outcome.get("price", 0)) > 1:
+                        markets["AWAY_WIN"].append((float(away_outcome["price"]), bookmaker_name, None))
 
         result = {}
         # Featured totals market is available on the bulk odds endpoint.
@@ -178,6 +185,17 @@ class OddsAPIClient:
                 "bookmaker_count": len(values),
                 "odds_source": "The Odds API",
             }
+        # Real 1X2 winner prices from the bookmaker h2h market.
+        for key in ("HOME_WIN", "AWAY_WIN"):
+            values = markets[key]
+            if values:
+                best = max(values, key=lambda item: item[0])
+                result[key] = {
+                    "best_odds": round(best[0], 2),
+                    "best_bookmaker": best[1],
+                    "bookmaker_count": len(values),
+                    "odds_source": "The Odds API",
+                }
         # BTTS is an additional market in v4 and must be fetched per event.
         btts = await self.btts_event_odds(fixture.league.id, event.get("id", ""))
         if btts:
