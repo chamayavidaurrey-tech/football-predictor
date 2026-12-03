@@ -11,12 +11,49 @@ import httpx
 
 from app.config import settings
 
+# Competition codes exposed by football-data.org mapped to The Odds API soccer keys.
+# Only competitions actually returned by both providers can produce bookmaker prices.
 SPORT_KEYS = {
     "PL": "soccer_epl",
     "PD": "soccer_spain_la_liga",
     "BL1": "soccer_germany_bundesliga",
     "SA": "soccer_italy_serie_a",
     "FL1": "soccer_france_ligue_one",
+    "CL": "soccer_uefa_champs_league",
+    "EL": "soccer_uefa_europa_league",
+    "ECL": "soccer_uefa_europa_conference_league",
+    "DED": "soccer_netherlands_eredivisie",
+    "BSA": "soccer_brazil_campeonato",
+    "ELC": "soccer_efl_champ",
+    "PPL": "soccer_portugal_primeira_liga",
+    "MLS": "soccer_usa_mls",
+    "ARG": "soccer_argentina_primera_division",
+    "AUS": "soccer_australia_aleague",
+    "AUT": "soccer_austria_bundesliga",
+    "BEL": "soccer_belgium_first_div",
+    "CHL": "soccer_chile_campeonato",
+    "DNK": "soccer_denmark_superliga",
+    "FIN": "soccer_finland_veikkausliiga",
+    "FLC": "soccer_france_ligue_two",
+    "BL2": "soccer_germany_bundesliga2",
+    "GRE": "soccer_greece_super_league",
+    "ITB": "soccer_italy_serie_b",
+    "JPN": "soccer_japan_j_league",
+    "KOR": "soccer_korea_kleague1",
+    "MEX": "soccer_mexico_ligamx",
+    "NOR": "soccer_norway_eliteserien",
+    "POL": "soccer_poland_ekstraklasa",
+    "RUS": "soccer_russia_premier_league",
+    "SAU": "soccer_saudi_arabia_pro_league",
+    "SCO": "soccer_spl",
+    "SWE": "soccer_sweden_allsvenskan",
+    "SWZ": "soccer_switzerland_superleague",
+    "TUR": "soccer_turkey_super_league",
+    "WC": "soccer_fifa_world_cup",
+    "BCL": "soccer_conmebol_libertadores",
+    "BSA": "soccer_brazil_campeonato",
+    "CLI": "soccer_conmebol_copa_libertadores",
+    "CSA": "soccer_conmebol_copa_sudamericana",
 }
 
 
