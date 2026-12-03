@@ -13,11 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Scan today's fixtures and refresh the analysis cache
+      - name: Generate worldwide market rankings automatically
         env:
           BASE_URL: https://ai-pronosticos-futbol.onrender.com
         run: |
           DAY=$(TZ=America/Lima date +%F)
-          echo "Scanning Peru-local date: $DAY"
+          echo "Generating winner, Over 2.5 and BTTS rankings for Peru-local date: $DAY"
           curl --fail --show-error --silent --max-time 1200 --retry 2 --retry-delay 30 \
-            "$BASE_URL/goal-fixtures?date=$DAY"
+            "$BASE_URL/world-market-selections?date=$DAY"
