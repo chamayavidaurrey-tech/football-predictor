@@ -63,15 +63,15 @@ class MarketSelectorTests(unittest.TestCase):
         self.assertGreater(pick["selection_score"], pick["probability"])
         self.assertEqual(pick["best_bookmaker"], "ExampleBook")
 
-    def test_overall_stats_fallback_is_explicit_and_lower_reliability(self):
-        incomplete = self.home.model_copy(update={
-            "home_goals_scored_avg": None,
-            "home_goals_conceded_avg": None,
-        })
-        result = estimate_markets(incomplete, self.away)
-        full = estimate_markets(self.home, self.away)
-        self.assertEqual(result["estimation_basis"], "overall_stats_fallback")
-        self.assertLess(result["data_reliability"], full["data_reliability"])
+    def test_missing_venue_splits_are_rejected_instead_of_using_overall_averages(self):
+        incomplete = self.home.model_copy(update={"home_goals_scored_avg": None, "home_goals_conceded_avg": None})
+        with self.assertRaises(ValueError):
+            estimate_markets(incomplete, self.away)
+
+    def test_small_home_away_samples_are_rejected(self):
+        small_sample = self.home.model_copy(update={"home_played_games": 3})
+        with self.assertRaises(ValueError):
+            estimate_markets(small_sample, self.away)
 
     def test_missing_home_away_stats_are_not_treated_as_zero(self):
         incomplete = self.home.model_copy(update={"home_goals_scored_avg": None, "home_goals_conceded_avg": None, "goals_scored_avg": None, "goals_conceded_avg": None})
