@@ -492,8 +492,8 @@
       status.textContent = data.note;
       if (!data.matches.length) { results.innerHTML = '<div class="history-empty">No hay partidos registrados para esta fecha en las cinco ligas conectadas.</div>'; return; }
       results.innerHTML = data.matches.map(m => {
-        const isReady = m.status !== "insufficient_data";
-        const score = isReady ? ("BTTS combinado: " + m.btts_score + "% · Más de 3.5: " + m.over35_score + "%") : ("Datos insuficientes: " + (m.reason || "sin información verificable"));
+        const isReady = m.status !== "insufficient_data" && m.status !== "historical" && m.status !== "FINISHED" && m.status !== "AWARDED";
+        const score = m.status === "historical" ? ("Resultado final: " + (m.score || "marcador no disponible")) : (isReady ? ("BTTS combinado: " + m.btts_score + "% · Más de 3.5: " + m.over35_score + "%") : ("Datos insuficientes: " + (m.reason || "sin información verificable")));
         const signals = m.signals_used ? m.signals_used.join(" · ") : "Sin señales suficientes";
         return '<div class="goal-card ' + (m.eligible ? "eligible" : "") + '"><div class="goal-meta">' + m.league + " · " + fmt(m.date) + " · " + m.status + '</div><div class="goal-match">' + m.match + '</div>' +
           (isReady ? '<div class="goal-scores"><span class="goal-chip">BTTS: ' + m.btts_score + '%</span><span class="goal-chip">Over 3.5: ' + m.over35_score + '%</span><span class="goal-chip">Goles esperados: ' + m.expected_total_goals + '</span></div><div class="goal-signals">Local ' + m.expected_home_goals + ' · Visitante ' + m.expected_away_goals + ' · Fiabilidad ' + Math.round(m.data_reliability*100) + '%<br/>Forma BTTS: ' + (m.recent_btts ?? "N/D") + '% · H2H BTTS: ' + (m.h2h_btts ?? "N/D") + '%<br/>Señales: ' + signals + '<br/>Cuota BTTS: ' + (m.best_odds_btts ?? "No disponible") + ' · Over 2.5: ' + (m.best_odds_over25 ?? "No disponible") + '</div>' : '<div class="goal-signals">' + score + '</div>') + '</div>';
