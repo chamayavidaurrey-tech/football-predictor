@@ -196,6 +196,140 @@ async def publish_daily_market_selections():
 
 
 
+_world_market_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _poisson_probability(lam: float, goals: int) -> float:
+    from math import exp, factorial
+    return exp(-lam) * (lam ** goals) / factorial(goals)
+
+
+def _winner_market_pick(fixture, stats: dict) -> dict:
+    """Estimate 1X2 probabilities from a Poisson score matrix."""
+    home_lambda = float(stats["expected_home_goals"])
+    away_lambda = float(stats["expected_away_goals"])
+    home_win = draw = away_win = 0.0
+    for hg in range(9):
+        for ag in range(9):
+            probability = _poisson_probability(home_lambda, hg) * _poisson_probability(away_lambda, ag)
+            if hg > ag:
+                home_win += probability
+            elif hg == ag:
+                draw += probability
+            else:
+                away_win += probability
+    outcomes = [
+        ("1", fixture.home_team.name, home_win),
+        ("X", "Empate", draw),
+        ("2", fixture.away_team.name, away_win),
+    ]
+    outcome, team, probability = max(outcomes, key=lambda item: item[2])
+    return {
+        "fixture_id": fixture.id,
+        "match": f"{fixture.home_team.name} vs {fixture.away_team.name}",
+        "league": fixture.league.name,
+        "country": fixture.league.country,
+        "date": fixture.date.isoformat(),
+        "market": "Ganador directo",
+        "pick": team if outcome != "X" else "Empate",
+        "outcome": outcome,
+        "probability": round(probability * 100, 1),
+        "selection_score": round(probability * 100, 1),
+        "home_win_probability": round(home_win * 100, 1),
+        "draw_probability": round(draw * 100, 1),
+        "away_win_probability": round(away_win * 100, 1),
+        "expected_home_goals": stats["expected_home_goals"],
+        "expected_away_goals": stats["expected_away_goals"],
+        "expected_total_goals": stats["expected_total_goals"],
+        "data_reliability": stats["data_reliability"],
+        "confidence": "high" if probability >= .68 else "medium",
+        "selection_note": "Probabilidades 1X2 calculadas con matriz Poisson y estadísticas local/visitante.",
+    }
+
+
+@router.get("/world-market-selections")
+async def get_world_market_selections(
+    selection_date: str = Query(..., alias="date", description="Fecha local de Perú YYYY-MM-DD"),
+):
+    """Build three disjoint worldwide rankings: 1X2 winners, Over 2.5 and BTTS."""
+    import time
+    try:
+        target = date_cls.fromisoformat(selection_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida. Usa YYYY-MM-DD.")
+    today = datetime.now(ZoneInfo("America/Lima")).date()
+    if target < today:
+        raise HTTPException(status_code=400, detail="Solo se generan pronósticos para partidos futuros.")
+    cache_key = target.isoformat()
+    cached = _world_market_cache.get(cache_key)
+    if cached and time.monotonic() - cached[0] < 900:
+        return cached[1]
+
+    try:
+        # None means all competitions returned by the provider for this account.
+        fixtures = await football_client.get_goal_fixtures_for_date(None, target)
+    except Exception as exc:
+        logger.exception("Worldwide market discovery failed")
+        raise HTTPException(status_code=502, detail="No se pudieron consultar los partidos mundiales.") from exc
+
+    upcoming = [f for f in fixtures if f.status in ("SCHEDULED", "TIMED") and f.date > datetime.now(timezone.utc)]
+    # Keep the analysis bounded; competition standings are cached, and the provider's free tier is rate-limited.
+    upcoming = upcoming[:100]
+    analysed, skipped = [], 0
+    for fixture in upcoming:
+        try:
+            home, away = await asyncio.gather(
+                football_client.get_team_statistics(fixture.home_team.id, fixture.league.id, is_home=True, include_recent=False),
+                football_client.get_team_statistics(fixture.away_team.id, fixture.league.id, is_home=False, include_recent=False),
+            )
+            stats = estimate_markets(home, away)
+            odds = await odds_client.enrich_fixture(fixture)
+            winner = _winner_market_pick(fixture, stats)
+            over = make_market_pick(fixture, stats, "OVER_25", odds.get("OVER_25"))
+            btts = make_market_pick(fixture, stats, "BTTS_YES", odds.get("BTTS_YES"))
+            analysed.append({
+                "fixture_id": fixture.id,
+                "winner": winner,
+                "over": over,
+                "btts": btts,
+            })
+        except Exception as exc:
+            skipped += 1
+            logger.info("Worldwide fixture %s skipped: %s", fixture.id, exc)
+
+    # Priority order is intentional: once a fixture is selected in one market,
+    # it cannot appear in either of the other two lists.
+    winners = sorted(
+        (r["winner"] for r in analysed if r["winner"]["probability"] >= 60.0 and r["winner"]["outcome"] != "X" and r["winner"]["draw_probability"] <= 28.0),
+        key=lambda p: (p["probability"], p["data_reliability"]), reverse=True
+    )[:10]
+    used_ids = {p["fixture_id"] for p in winners}
+    overs = sorted(
+        (r["over"] for r in analysed if r["over"]["probability"] >= 62.0 and r["over"]["data_reliability"] >= .85 and r["over"]["fixture_id"] not in used_ids),
+        key=lambda p: (p["selection_score"], p["data_reliability"]), reverse=True
+    )[:10]
+    used_ids.update(p["fixture_id"] for p in overs)
+    btts = sorted(
+        (r["btts"] for r in analysed if r["btts"]["probability"] >= 60.0 and r["btts"]["data_reliability"] >= .85 and r["btts"]["fixture_id"] not in used_ids),
+        key=lambda p: (p["selection_score"], p["data_reliability"]), reverse=True
+    )[:10]
+
+    result = {
+        "selection_date": target.isoformat(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "competitions_scope": "Todas las competiciones devueltas por football-data.org para la cuenta conectada",
+        "fixtures_found": len(fixtures),
+        "fixtures_analysed": len(analysed),
+        "fixtures_skipped": skipped,
+        "winner_direct": winners,
+        "over_25": overs,
+        "btts_yes": btts,
+        "note": "Rankings independientes y sin partidos repetidos. Ganador directo excluye empates. Umbrales mínimos: ganador 60%, Over 2.5 62%, BTTS 60%, fiabilidad estadística >=85% para mercados de goles. Los cupos no se completan artificialmente."
+    }
+    _world_market_cache[cache_key] = (time.monotonic(), result)
+    return result
+
+
 _goal_scan_cache: dict[str, tuple[float, dict]] = {}
 
 
