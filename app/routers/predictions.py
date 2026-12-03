@@ -18,6 +18,7 @@ from app.services import history as combo_history
 from app.services import daily_market_history
 
 router = APIRouter()
+_daily_publish_lock = asyncio.Lock()
 football_client = FootballAPIClient()
 predictor = FootballPredictor()
 
@@ -156,12 +157,13 @@ async def _build_daily_market_selections(target_date, league_codes: list[str]) -
 
 
 async def _get_or_publish_daily_selections(target_date, league_codes: list[str]) -> DailyMarketSelections:
-    existing = daily_market_history.get_snapshot_for_date(target_date.isoformat())
-    if existing:
-        return DailyMarketSelections.model_validate(existing)
-    selections = await _build_daily_market_selections(target_date, league_codes)
-    saved = daily_market_history.save_snapshot(selections)
-    return DailyMarketSelections.model_validate(saved)
+    async with _daily_publish_lock:
+        existing = daily_market_history.get_snapshot_for_date(target_date.isoformat())
+        if existing:
+            return DailyMarketSelections.model_validate(existing)
+        selections = await _build_daily_market_selections(target_date, league_codes)
+        saved = daily_market_history.save_snapshot(selections)
+        return DailyMarketSelections.model_validate(saved)
 
 
 @router.get("/daily-selections", response_model=DailyMarketSelections)
@@ -178,14 +180,19 @@ async def get_daily_market_selections(
     unsupported = [code for code in league_codes if code not in settings.SUPPORTED_LEAGUES]
     if not league_codes or unsupported:
         raise HTTPException(status_code=400, detail=f"Ligas no válidas: {unsupported}")
+    now_lima = datetime.now(ZoneInfo("America/Lima"))
+    if target_date == now_lima.date() and (now_lima.hour, now_lima.minute) < (12, 0):
+        raise HTTPException(status_code=409, detail="La decisión diaria se publica a las 12:00, hora de Perú.")
     return await _get_or_publish_daily_selections(target_date, league_codes)
 
 
 @router.get("/daily-selections/publish", response_model=DailyMarketSelections)
 async def publish_daily_market_selections():
     """Scheduled GitHub Actions entry point; publishes the five-league decision once at noon Peru time."""
-    target_date = datetime.now(ZoneInfo("America/Lima")).date()
-    return await _get_or_publish_daily_selections(target_date, list(settings.SUPPORTED_LEAGUES.keys()))
+    now_lima = datetime.now(ZoneInfo("America/Lima"))
+    if (now_lima.hour, now_lima.minute) < (12, 0):
+        raise HTTPException(status_code=409, detail="Aún no son las 12:00 en Perú; publicación no iniciada.")
+    return await _get_or_publish_daily_selections(now_lima.date(), list(settings.SUPPORTED_LEAGUES.keys()))
 
 
 @router.get("/daily-selections/history")
